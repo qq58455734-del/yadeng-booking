@@ -206,9 +206,6 @@
     </div>
   </section>
 
-  <footer>
-    <button onclick="openAdmin()">店家管理</button>
-  </footer>
 </div>
 
 <script>
@@ -216,19 +213,25 @@ const $ = (id) => document.getElementById(id);
 let services = [];
 let selService = null;
 let selTime = null;
-let adminPw = sessionStorage.getItem('adminPw') || '';
+const ADMIN_PW_KEY = 'yadengAdminPw';
+// 管理入口只在專屬網址 /?admin 出現，客人頁面完全看不到店家管理
+const IS_ADMIN_MODE = new URLSearchParams(location.search).has('admin');
+let adminPw = localStorage.getItem(ADMIN_PW_KEY) || sessionStorage.getItem('adminPw') || '';
+let adminLoggedIn = false;
 
 function showTab(name) {
+  if (name === 'admin' && !IS_ADMIN_MODE) name = 'book';
   for (const t of ['book', 'mine', 'admin']) {
     $('page-' + t).classList.toggle('hidden', t !== name);
     const btn = $('tab-' + t);
     if (btn) btn.classList.toggle('on', t === name);
   }
 }
-function openAdmin() {
+async function openAdmin() {
   $('tab-admin').classList.remove('hidden');
   showTab('admin');
-  if (adminPw) { $('admin-login').classList.add('hidden'); $('admin-main').classList.remove('hidden'); loadAdminAll(); }
+  if (adminLoggedIn) { loadAdminAll(); return; }
+  if (adminPw) await tryAutoAdminLogin(true);
 }
 function msg(id, text, ok) {
   const el = $(id);
@@ -380,21 +383,55 @@ async function cancelMyBooking() {
 }
 
 // ---------- 店家管理 ----------
+function showAdminMain() {
+  adminLoggedIn = true;
+  $('tab-admin').classList.remove('hidden');
+  $('admin-login').classList.add('hidden');
+  $('admin-main').classList.remove('hidden');
+  loadAdminAll();
+}
+async function tryAutoAdminLogin(showError) {
+  if (!adminPw) return false;
+  try {
+    await post('/api/admin', { action: 'login' }, true);
+    localStorage.setItem(ADMIN_PW_KEY, adminPw);
+    sessionStorage.removeItem('adminPw');
+    showAdminMain();
+    return true;
+  } catch (e) {
+    adminPw = '';
+    adminLoggedIn = false;
+    localStorage.removeItem(ADMIN_PW_KEY);
+    sessionStorage.removeItem('adminPw');
+    $('admin-main').classList.add('hidden');
+    $('admin-login').classList.remove('hidden');
+    if (showError) msg('admin-login-msg', /鎖定/.test(e.message) ? e.message : '已記住的密碼失效，請重新輸入');
+    return false;
+  }
+}
 async function adminLogin() {
   adminPw = $('admin-pw').value;
   try {
     await post('/api/admin', { action: 'login' }, true);
-    sessionStorage.setItem('adminPw', adminPw);
-    $('admin-login').classList.add('hidden');
-    $('admin-main').classList.remove('hidden');
-    loadAdminAll();
-  } catch (e) { msg('admin-login-msg', e.message); }
+    localStorage.setItem(ADMIN_PW_KEY, adminPw);
+    sessionStorage.removeItem('adminPw');
+    $('admin-pw').value = '';
+    showAdminMain();
+  } catch (e) {
+    adminPw = '';
+    adminLoggedIn = false;
+    msg('admin-login-msg', e.message);
+  }
 }
 function adminLogout() {
   adminPw = '';
+  adminLoggedIn = false;
+  localStorage.removeItem(ADMIN_PW_KEY);
   sessionStorage.removeItem('adminPw');
+  $('admin-pw').value = '';
   $('admin-main').classList.add('hidden');
   $('admin-login').classList.remove('hidden');
+  msg('admin-login-msg', '已登出，這台裝置不再記住密碼', true);
 }
 function loadAdminAll() {
   if (!$('ad-date').value) $('ad-date').value = todayStr();
@@ -537,6 +574,7 @@ $('bk-date').min = todayStr();
 $('bk-date').value = todayStr();
 $('bk-date').addEventListener('change', loadSlots);
 loadServices().then(loadSlots);
+if (IS_ADMIN_MODE) openAdmin();
 </script>
 </body>
 </html>
