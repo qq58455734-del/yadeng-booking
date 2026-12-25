@@ -9,21 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="雅登店家管理">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b2e25">
-<link rel="manifest" href="/manifest.json">
-<script>
-// 管理員從 /?admin 加入主畫面時，讓主畫面啟動也帶 ?admin（iOS 會用 manifest 的 start_url，
-// 一般 manifest 是 "/"，會把 ?admin 弄丟）。客人網址沒有 ?admin，不受影響。
-if (true) { // admin.html 專用管理入口，永遠是管理模式
-  var adminManifest = {
-    name: '雅登店家管理', short_name: '雅登店家管理',
-    start_url: '/admin.html', display: 'standalone',
-    background_color: '#0b2e25', theme_color: '#0b2e25',
-    icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
-  };
-  document.querySelector('link[rel="manifest"]').href =
-    URL.createObjectURL(new Blob([JSON.stringify(adminManifest)], { type: 'application/manifest+json' }));
-}
-</script>
+<!-- 不放 manifest：iOS 加入主畫面時用目前網址 /admin.html，不會被 start_url "/" 帶回客人頁 -->
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body { max-width: 100%; overflow-x: hidden; }
