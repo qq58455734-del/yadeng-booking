@@ -88,9 +88,12 @@
   footer { text-align: center; margin-top: 24px; }
   footer button { background: none; border: none; color: #7fa393; font-size: 14px; cursor: pointer; }
   .hidden { display: none !important; }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: #d8b45a; color: #123d34; font-size: 20px; font-weight: 700; padding: 14px 34px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 9999; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
 </style>
 </head>
 <body>
+<div class="toast" id="toast">已儲存 ✓</div>
 <div class="wrap">
   <header>
     <img src="/icon.png" alt="雅登髮型工作室">
@@ -250,6 +253,14 @@ function msg(id, text, ok) {
   const el = $(id);
   el.textContent = text;
   el.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+let toastTimer = null;
+function showToast(text) {
+  const t = $('toast');
+  t.textContent = text || '已儲存 ✓';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 function todayStr() {
   const d = new Date();
@@ -493,6 +504,7 @@ async function loadAdminDay() {
 async function setStatus(id, status) {
   try {
     await post('/api/admin', { action: 'setStatus', id, status }, true);
+    showToast('已儲存 ✓');
     loadAdminDay();
   } catch (e) { alert(e.message); }
 }
@@ -506,6 +518,7 @@ async function addBlock() {
       reason: $('bl-reason').value,
     }, true);
     msg('bl-msg', '已新增', true);
+    showToast('已儲存 ✓');
     $('ad-date').value = $('bl-date').value;
     loadAdminDay();
   } catch (e) { msg('bl-msg', e.message); }
@@ -513,6 +526,7 @@ async function addBlock() {
 async function deleteBlock(id) {
   try {
     await post('/api/admin', { action: 'deleteBlock', id }, true);
+    showToast('已刪除 ✓');
     loadAdminDay();
   } catch (e) { alert(e.message); }
 }
@@ -533,6 +547,7 @@ async function manualBooking() {
       nickname: $('mb-nickname').value,
     }, true);
     msg('mb-msg', '已新增，代碼 ' + data.booking.code, true);
+    showToast('已儲存 ✓');
     $('ad-date').value = $('mb-date').value;
     loadAdminDay();
   } catch (e) { msg('mb-msg', e.message); }
@@ -565,6 +580,7 @@ async function saveService(id) {
       price: $('price-' + id).value,
     }, true);
     msg('sv-msg', '已儲存', true);
+    showToast('已儲存 ✓');
     loadServices();
     loadAdminServices();
   } catch (e) { msg('sv-msg', e.message); }
@@ -579,6 +595,7 @@ async function addService() {
       price: $('sv-price').value,
     }, true);
     msg('sv-msg', '已新增項目', true);
+    showToast('已儲存 ✓');
     $('sv-name').value = ''; $('sv-duration').value = ''; $('sv-price').value = '';
     loadServices();
     loadAdminServices();
@@ -588,6 +605,7 @@ async function deleteService(id, name) {
   if (!confirm('確定刪除「' + name + '」嗎？')) return;
   try {
     await post('/api/admin', { action: 'deleteService', id }, true);
+    showToast('已刪除 ✓');
     loadServices();
     loadAdminServices();
   } catch (e) { alert(e.message); }
