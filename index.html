@@ -41,6 +41,7 @@
     background: #0b2e25; color: #f3ead8; font-size: 16px; cursor: pointer; text-align: center;
   }
   .svc small { display: block; color: #cdbf9f; font-size: 13px; margin-top: 2px; }
+  .svc small.svc-cat { color: #e8c87a; font-size: 12px; margin: 0 0 2px; }
   .svc.on { border-color: #e8c87a; background: #1c4a3a; box-shadow: 0 0 0 1px #e8c87a inset; }
   .cat { color: #e8c87a; font-weight: bold; margin: 16px 0 8px; }
   .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -270,22 +271,17 @@ async function loadServices() {
   }
 }
 function renderServices() {
-  const cats = [];
-  for (const s of services) if (!cats.includes(s.category)) cats.push(s.category);
-  let html = '';
-  for (const cat of cats) {
-    const items = services.filter((s) => s.category === cat);
-    if (items.length > 1 || items[0].name !== cat) html += '<div class="cat">' + esc(cat) + '</div>';
-    html += '<div class="svc-grid">';
-    for (const s of items) {
-      const price = s.price !== null && s.price !== undefined ? '・NT$' + s.price : '';
-      html += '<button class="svc' + (selService && selService.id === s.id ? ' on' : '') +
-        '" onclick="pickService(\'' + s.id + '\')">' + esc(s.name) +
-        '<small>約 ' + fmtDur(s.duration_min) + price + '</small></button>';
-    }
-    html += '</div>';
+  // 全部服務放同一個 grid，兩欄流動排列（避免每分類一個 grid 時單項只佔半寬）
+  let html = '<div class="svc-grid">';
+  for (const s of services) {
+    const price = s.price !== null && s.price !== undefined ? '・NT$' + s.price : '';
+    const cat = s.category && s.category !== s.name ? '<small class="svc-cat">' + esc(s.category) + '</small>' : '';
+    html += '<button class="svc' + (selService && selService.id === s.id ? ' on' : '') +
+      '" onclick="pickService(\'' + s.id + '\')">' + cat + esc(s.name) +
+      '<small>約 ' + fmtDur(s.duration_min) + price + '</small></button>';
   }
-  $('services').innerHTML = html || '目前沒有可預約的服務';
+  html += '</div>';
+  $('services').innerHTML = services.length ? html : '目前沒有可預約的服務';
 }
 function pickService(id) {
   selService = services.find((s) => s.id === id);
