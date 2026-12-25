@@ -1,0 +1,130 @@
+// 客人端 API：服務清單、可約時段、建立預約、查詢/取消預約
+const {
+  sb, toMin, toTime, overlaps, isSunday, validDate, makeCode, checkSlot, sendError,
+  OPEN_MIN, CLOSE_MIN,
+} = require('./_lib');
+
+module.exports = async (req, res) => {
+  try {
+    if (req.method === 'GET') {
+      const type = req.query.type;
+      if (type === 'services') {
+        const services = await sb(
+          'services?active=eq.true&order=sort.asc,created_at.asc&select=id,category,name,duration_min,price'
+        );
+        return res.status(200).json({ services });
+      }
+      if (type === 'availability') {
+        const date = req.query.date;
+        const duration = Number(req.query.duration || 60);
+        if (!validDate(date)) return res.status(400).json({ error: '日期格式錯誤' });
+        if (isSunday(date)) return res.status(200).json({ closed: true, reason: '星期日公休', slots: [] });
+        const bookings = await sb(
+          `bookings?date=eq.${date}&status=eq.booked&select=start_time,duration_min`
+        );
+        const blocks = await sb(`blocks?date=eq.${date}&select=start_time,end_time,reason`);
+        const fullDay = blocks.find((b) => !b.start_time || !b.end_time);
+        if (fullDay) {
+          return res.status(200).json({
+            closed: true,
+            reason: fullDay.reason ? `店休：${fullDay.reason}` : '當日店休',
+            slots: [],
+          });
+        }
+        const busy = bookings.map((b) => ({ start: toMin(b.start_time), dur: b.duration_min }));
+        for (const bl of blocks) {
+          const bs = toMin(bl.start_time);
+          busy.push({ start: bs, dur: toMin(bl.end_time) - bs });
+        }
+        const slots = [];
+        for (let t = OPEN_MIN; t + duration <= CLOSE_MIN; t += 30) {
+          const taken = busy.some((b) => overlaps(t, duration, b.start, b.dur));
+          slots.push({ time: toTime(t), available: !taken });
+        }
+        return res.status(200).json({ closed: false, slots });
+      }
+      return res.status(400).json({ error: '未知查詢' });
+    }
+
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const action = body.action;
+
+      if (action === 'create') {
+        const { service_id, date, time, name, phone, nickname } = body;
+        if (!service_id || !date || !time || !name || !phone) {
+          return res.status(400).json({ error: '請填寫服務、日期、時間、姓名與電話' });
+        }
+        const rows = await sb(`services?id=eq.${service_id}&active=eq.true&select=*`);
+        if (!rows.length) return res.status(400).json({ error: '找不到這個服務項目' });
+        const svc = rows[0];
+        const startMin = toMin(time);
+        const problem = await checkSlot(date, startMin, svc.duration_min);
+        if (problem) return res.status(409).json({ error: problem });
+
+        // 預約代碼唯一，衝突就重試
+        let booking = null;
+        for (let i = 0; i < 5 && !booking; i++) {
+          try {
+            const inserted = await sb('bookings', {
+              method: 'POST',
+              body: {
+                code: makeCode(),
+                service_id: svc.id,
+                service_name: svc.name,
+                category: svc.category,
+                date,
+                start_time: toTime(startMin),
+                duration_min: svc.duration_min,
+                name: String(name).trim(),
+                phone: String(phone).trim(),
+                nickname: nickname ? String(nickname).trim() : null,
+                status: 'booked',
+              },
+            });
+            booking = inserted[0];
+          } catch (e) {
+            if (i === 4) throw e;
+          }
+        }
+        return res.status(200).json({
+          booking: {
+            code: booking.code,
+            service_name: booking.service_name,
+            date: booking.date,
+            start_time: booking.start_time,
+            duration_min: booking.duration_min,
+            name: booking.name,
+          },
+        });
+      }
+
+      if (action === 'lookup' || action === 'cancel') {
+        const { phone, code } = body;
+        if (!phone || !code) return res.status(400).json({ error: '請填電話與預約代碼' });
+        const rows = await sb(
+          `bookings?phone=eq.${encodeURIComponent(String(phone).trim())}` +
+          `&code=eq.${encodeURIComponent(String(code).trim().toUpperCase())}` +
+          `&select=id,code,service_name,date,start_time,duration_min,name,nickname,status`
+        );
+        if (!rows.length) return res.status(404).json({ error: '找不到這筆預約，請確認電話與代碼' });
+        const b = rows[0];
+        if (action === 'cancel') {
+          if (b.status !== 'booked') return res.status(400).json({ error: '這筆預約已不是待服務狀態' });
+          await sb(`bookings?id=eq.${b.id}`, {
+            method: 'PATCH',
+            body: { status: 'cancelled' },
+          });
+          b.status = 'cancelled';
+        }
+        return res.status(200).json({ booking: b });
+      }
+
+      return res.status(400).json({ error: '未知操作' });
+    }
+
+    return res.status(405).json({ error: '不支援的方法' });
+  } catch (e) {
+    return sendError(res, e);
+  }
+};
