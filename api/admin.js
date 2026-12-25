@@ -1,11 +1,57 @@
 // 店家管理 API：需帶 x-admin-password（ADMIN_PASSWORD 或 ADMIN_PASSWORD_2）
 const {
-  sb, requireAdmin, toMin, toTime, validDate, todayTaipei, makeCode, checkSlot, sendError,
+  sb, isAdmin, requireAdmin, toMin, toTime, validDate, todayTaipei, makeCode, checkSlot, sendError,
 } = require('./_lib');
+
+
+// 管理密碼防猜（best effort，記憶體內）：同一 IP 錯 3 次鎖 15 分鐘
+const failMap = global.__yadengAdminFails || (global.__yadengAdminFails = new Map());
+const MAX_FAILS = 3;
+const LOCK_MS = 15 * 60 * 1000;
+function clientIp(req) {
+  const fwd = req.headers && req.headers['x-forwarded-for'];
+  if (fwd) return String(fwd).split(',')[0].trim();
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+function checkLock(req, res) {
+  const ip = clientIp(req);
+  const rec = failMap.get(ip);
+  if (rec && rec.lockUntil && rec.lockUntil > Date.now()) {
+    const mins = Math.ceil((rec.lockUntil - Date.now()) / 60000);
+    res.status(429).json({ error: `密碼錯誤次數過多，已鎖定，請 ${mins} 分鐘後再試` });
+    return false;
+  }
+  if (rec && rec.lockUntil && rec.lockUntil <= Date.now()) failMap.delete(ip);
+  return true;
+}
+function recordFail(req, res) {
+  const ip = clientIp(req);
+  const rec = failMap.get(ip) || { count: 0, lockUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= MAX_FAILS) {
+    rec.lockUntil = Date.now() + LOCK_MS;
+    rec.count = 0;
+    failMap.set(ip, rec);
+    res.status(429).json({ error: '密碼錯誤 3 次，已鎖定 15 分鐘，請稍後再試' });
+    return;
+  }
+  failMap.set(ip, rec);
+  res.status(401).json({ error: `管理員密碼錯誤（還可試 ${MAX_FAILS - rec.count} 次）` });
+}
 
 module.exports = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!checkLock(req, res)) return;
+    if (!isAdmin(req)) {
+      // 環境變數未設定時交給 requireAdmin 回 500，不計失敗次數
+      if (!process.env.ADMIN_PASSWORD && !process.env.ADMIN_PASSWORD_2) {
+        if (!requireAdmin(req, res)) return;
+      } else {
+        recordFail(req, res);
+        return;
+      }
+    }
+    failMap.delete(clientIp(req)); // 成功登入清除計數
     const body = req.body || {};
     const action = body.action || req.query.action;
 
