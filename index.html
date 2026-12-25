@@ -6,7 +6,7 @@
 <title>雅登髮型工作室｜線上預約</title>
 <link rel="icon" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
-<meta name="apple-mobile-web-app-title" content="線上預約">
+<meta name="apple-mobile-web-app-title" content="雅登線上預約">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b2e25">
 <link rel="manifest" href="/manifest.json">
@@ -16,7 +16,7 @@
     margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
     background: #0b2e25; color: #f3ead8; font-size: 17px; line-height: 1.5;
   }
-  .wrap { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 16px 20px 48px; }
   header { text-align: center; padding: 18px 0 8px; }
   header img { width: 120px; height: 120px; border-radius: 24px; }
   h1 { margin: 12px 0 4px; font-size: 30px; letter-spacing: 2px; color: #e8c87a; }
@@ -35,7 +35,7 @@
     width: 100%; padding: 12px; font-size: 17px; border-radius: 10px;
     border: 1px solid #2a5a4a; background: #0b2e25; color: #f3ead8;
   }
-  .svc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .svc-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
   .svc {
     padding: 14px 10px; border-radius: 12px; border: 1px solid #2a5a4a;
     background: #0b2e25; color: #f3ead8; font-size: 17px; cursor: pointer; text-align: center;
@@ -50,6 +50,11 @@
   }
   .slot.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
   .slot:disabled { opacity: .3; text-decoration: line-through; cursor: not-allowed; }
+  @media (min-width: 700px) {
+    .svc-grid { grid-template-columns: 1fr 1fr; }
+    .slots { grid-template-columns: repeat(6, 1fr); }
+    .card { padding: 24px 28px; }
+  }
   .big-btn {
     width: 100%; padding: 15px 0; margin-top: 18px; font-size: 19px; font-weight: bold;
     border: none; border-radius: 999px; background: #e8c87a; color: #0b2e25; cursor: pointer;
