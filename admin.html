@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>雅登店家管理</title>
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="apple-mobile-web-app-title" content="雅登店家管理">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b2e25">
+<link rel="manifest" href="/manifest.json">
+<script>
+// 管理員從 /?admin 加入主畫面時，讓主畫面啟動也帶 ?admin（iOS 會用 manifest 的 start_url，
+// 一般 manifest 是 "/"，會把 ?admin 弄丟）。客人網址沒有 ?admin，不受影響。
+if (true) { // admin.html 專用管理入口，永遠是管理模式
+  var adminManifest = {
+    name: '雅登店家管理', short_name: '雅登店家管理',
+    start_url: '/admin.html', display: 'standalone',
+    background_color: '#0b2e25', theme_color: '#0b2e25',
+    icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
+  };
+  document.querySelector('link[rel="manifest"]').href =
+    URL.createObjectURL(new Blob([JSON.stringify(adminManifest)], { type: 'application/manifest+json' }));
+}
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
+  body {
+    margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: #0b2e25; color: #f3ead8; font-size: 17px; line-height: 1.5;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 16px 20px 48px; }
+  header { text-align: center; padding: 18px 0 8px; }
+  header img { width: 120px; height: 120px; border-radius: 24px; }
+  h1 { margin: 12px 0 4px; font-size: 30px; letter-spacing: 2px; color: #e8c87a; }
+  .hours { color: #cdbf9f; margin: 0 0 16px; }
+  .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+  .tabs button {
+    flex: 1 1 0; min-width: 0; padding: 13px 0; font-size: 18px; border-radius: 999px;
+    border: 1px solid #e8c87a; background: transparent; color: #e8c87a; cursor: pointer;
+  }
+  .tabs button.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
+  .card { max-width: 100%; min-width: 0; background: #123a2f; border: 1px solid #2a5a4a; border-radius: 16px; padding: 14px; margin-bottom: 16px; }
+  h2 { font-size: 20px; margin: 0 0 12px; color: #e8c87a; }
+  h3 { font-size: 17px; margin: 18px 0 8px; color: #e8c87a; }
+  label { display: block; margin: 12px 0 4px; color: #cdbf9f; }
+  input, select, textarea, button { max-width: 100%; min-width: 0; font: inherit; }
+  input, select, textarea {
+    display: block; width: 100%; padding: 12px; font-size: 17px; border-radius: 10px;
+    border: 1px solid #2a5a4a; background: #0b2e25; color: #f3ead8;
+  }
+  /* iOS 日期/時間欄位有原生最小寬度，不拿掉外觀會撐出卡片右邊 */
+  input[type="date"], input[type="time"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; max-width: 100%; min-width: 0; min-height: 49px;
+  }
+  input[type="date"]::-webkit-date-and-time-value { text-align: center; }
+  .svc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .svc {
+    padding: 10px 6px; border-radius: 12px; border: 1px solid #2a5a4a;
+    background: #0b2e25; color: #f3ead8; font-size: 16px; cursor: pointer; text-align: center;
+  }
+  .svc small { display: block; color: #cdbf9f; font-size: 13px; margin-top: 2px; }
+  .svc small.svc-cat { color: #e8c87a; font-size: 12px; margin: 0 0 2px; }
+  .svc.on { border-color: #e8c87a; background: #1c4a3a; box-shadow: 0 0 0 1px #e8c87a inset; }
+  .cat { color: #e8c87a; font-weight: bold; margin: 16px 0 8px; }
+  .slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .slot {
+    padding: 11px 0; border-radius: 10px; border: 1px solid #2a5a4a;
+    background: #0b2e25; color: #f3ead8; font-size: 16px; cursor: pointer;
+  }
+  .slot.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
+  .slot:disabled { opacity: .3; text-decoration: line-through; cursor: not-allowed; }
+  @media (min-width: 700px) {
+    .svc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .card { padding: 24px 28px; }
+  }
+  .big-btn {
+    width: 100%; padding: 15px 0; margin-top: 18px; font-size: 19px; font-weight: bold;
+    border: none; border-radius: 999px; background: #e8c87a; color: #0b2e25; cursor: pointer;
+  }
+  .big-btn:disabled { opacity: .5; }
+  .msg { margin-top: 12px; padding: 12px; border-radius: 10px; display: none; }
+  .msg.err { display: block; background: #5a1f1f; color: #ffd9d9; }
+  .msg.ok { display: block; background: #1c4a3a; color: #d8f3e3; }
+  .code { font-size: 34px; letter-spacing: 6px; font-weight: bold; color: #e8c87a; text-align: center; margin: 8px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 0; min-width: 0; }
+  .mini {
+    padding: 8px 12px; font-size: 15px; border-radius: 999px; cursor: pointer;
+    border: 1px solid #e8c87a; background: transparent; color: #e8c87a; flex: none;
+  }
+  .mini.danger { border-color: #e08a8a; color: #e08a8a; }
+  .item { border: 1px solid #2a5a4a; border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #0b2e25; }
+  .item .t { font-weight: bold; font-size: 18px; }
+  .muted { color: #cdbf9f; font-size: 15px; }
+  .status-booked { color: #e8c87a; } .status-done { color: #8fd6a8; }
+  .status-no_show { color: #e0a35a; } .status-cancelled { color: #999; }
+  footer { text-align: center; margin-top: 24px; }
+  footer button { background: none; border: none; color: #7fa393; font-size: 14px; cursor: pointer; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="/icon.png" alt="雅登髮型工作室">
+    <h1>雅登髮型工作室</h1>
+    <p class="hours">週一至週六 10:00–20:00 ・ 週日公休</p>
+  </header>
+
+  <div class="tabs">
+    <button id="tab-book" class="on" onclick="showTab('book')">線上預約</button>
+    <button id="tab-mine" onclick="showTab('mine')">我的預約</button>
+    <button id="tab-admin" class="hidden" onclick="showTab('admin')">店家管理</button>
+  </div>
+
+  <!-- 客人預約 -->
+  <section id="page-book">
+    <div class="card">
+      <h2>1. 選擇服務</h2>
+      <div id="services">載入中…</div>
+    </div>
+    <div class="card">
+      <h2>2. 選擇日期與時間</h2>
+      <input type="date" id="bk-date">
+      <div id="slots" style="margin-top:12px"></div>
+    </div>
+    <div class="card">
+      <h2>3. 填寫資料</h2>
+      <label>姓名</label>
+      <input id="bk-name" autocomplete="name" placeholder="您的姓名">
+      <label>電話</label>
+      <input id="bk-phone" type="tel" autocomplete="tel" placeholder="09xx-xxx-xxx">
+      <label>暱稱（選填）</label>
+      <input id="bk-nickname" placeholder="可留空">
+      <button class="big-btn" id="bk-submit" onclick="submitBooking()">確認預約</button>
+      <div class="msg" id="bk-msg"></div>
+      <div id="bk-success" class="hidden">
+        <p style="text-align:center;margin-bottom:0">預約完成！您的預約代碼</p>
+        <div class="code" id="bk-code"></div>
+        <p class="muted" style="text-align:center" id="bk-detail"></p>
+        <p class="muted" style="text-align:center">查詢或取消預約時，請用「電話 + 代碼」。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 我的預約 -->
+  <section id="page-mine" class="hidden">
+    <div class="card">
+      <h2>查詢我的預約</h2>
+      <label>電話</label>
+      <input id="my-phone" type="tel" placeholder="預約時填的電話">
+      <label>預約代碼</label>
+      <input id="my-code" placeholder="6 碼代碼" style="text-transform:uppercase">
+      <button class="big-btn" onclick="lookupBooking()">查詢</button>
+      <div class="msg" id="my-msg"></div>
+      <div id="my-result" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- 店家管理 -->
+  <section id="page-admin" class="hidden">
+    <div class="card" id="admin-login">
+      <h2>店家管理登入</h2>
+      <label>管理員密碼</label>
+      <input id="admin-pw" type="password" placeholder="輸入密碼">
+      <button class="big-btn" onclick="adminLogin()">登入</button>
+      <div class="msg" id="admin-login-msg"></div>
+    </div>
+    <div id="admin-main" class="hidden">
+      <div class="card">
+        <h2>當日預約</h2>
+        <div class="row">
+          <input type="date" id="ad-date">
+          <button class="mini" onclick="loadAdminDay()">查看</button>
+          <button class="mini" onclick="adminLogout()">登出</button>
+        </div>
+        <div id="ad-bookings" style="margin-top:14px"></div>
+        <h3>店休 / 擋下時段</h3>
+        <div id="ad-blocks"></div>
+        <label>日期</label>
+        <input type="date" id="bl-date">
+        <div class="row">
+          <div><label>開始（整天店休留空）</label><input type="time" id="bl-start"></div>
+          <div><label>結束</label><input type="time" id="bl-end"></div>
+        </div>
+        <label>原因（選填）</label>
+        <input id="bl-reason" placeholder="例如：進修、休假">
+        <button class="big-btn" onclick="addBlock()">新增店休 / 擋時段</button>
+        <div class="msg" id="bl-msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>手動新增預約（電話 / 現場）</h2>
+        <label>服務</label>
+        <select id="mb-service"></select>
+        <div class="row">
+          <div><label>日期</label><input type="date" id="mb-date"></div>
+          <div><label>時間</label><input type="time" id="mb-time" step="1800"></div>
+        </div>
+        <label>姓名</label><input id="mb-name">
+        <label>電話</label><input id="mb-phone" type="tel">
+        <label>暱稱（選填）</label><input id="mb-nickname">
+        <button class="big-btn" onclick="manualBooking()">新增預約</button>
+        <div class="msg" id="mb-msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>服務項目管理</h2>
+        <p class="muted">可自行新增、修改、刪除各分類項目（例如不同燙法）。價格留空 = 不顯示。</p>
+        <div id="ad-services"></div>
+        <h3>新增項目</h3>
+        <div class="row">
+          <div><label>分類</label><input id="sv-category" placeholder="例如：燙髮"></div>
+          <div><label>項目名稱</label><input id="sv-name" placeholder="例如：溫塑燙"></div>
+        </div>
+        <div class="row">
+          <div><label>時間（分鐘）</label><input id="sv-duration" type="number" min="5" step="5" placeholder="180"></div>
+          <div><label>價格（選填）</label><input id="sv-price" type="number" min="0" placeholder="留空不顯示"></div>
+        </div>
+        <button class="big-btn" onclick="addService()">新增項目</button>
+        <div class="msg" id="sv-msg"></div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let services = [];
+let selService = null;
+let selTime = null;
+const ADMIN_PW_KEY = 'yadengAdminPw';
+const ADMIN_MODE_KEY = 'yadengAdminMode';
+// 管理入口只在專屬網址 /?admin 出現，客人頁面完全看不到店家管理。
+// 但 iOS 從 /?admin 加入主畫面後，啟動網址會變回 "/"（?admin 被吃掉），
+// 所以管理員登入成功後在這台裝置記住管理模式，之後主畫面開啟也看得到店家管理分頁。
+// 從沒進過 /?admin、也沒登入過的客人裝置沒有這個記錄，永遠看不到。
+const HAS_ADMIN_QUERY = new URLSearchParams(location.search).has('admin');
+let adminPw = localStorage.getItem(ADMIN_PW_KEY) || sessionStorage.getItem('adminPw') || '';
+let IS_ADMIN_MODE = true; // admin.html 強制管理模式，不看網址參數
+let adminLoggedIn = false;
+
+function showTab(name) {
+  if (name === 'admin' && !IS_ADMIN_MODE) name = 'book';
+  for (const t of ['book', 'mine', 'admin']) {
+    $('page-' + t).classList.toggle('hidden', t !== name);
+    const btn = $('tab-' + t);
+    if (btn) btn.classList.toggle('on', t === name);
+  }
+}
+async function openAdmin() {
+  $('tab-admin').classList.remove('hidden');
+  showTab('admin');
+  if (adminLoggedIn) { loadAdminAll(); return; }
+  if (adminPw) await tryAutoAdminLogin(true);
+}
+function msg(id, text, ok) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function fmtDur(min) {
+  if (min < 60) return min + ' 分鐘';
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? h + ' 小時 ' + m + ' 分' : h + ' 小時';
+}
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '連線失敗');
+  return data;
+}
+function post(path, body, admin) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (admin) headers['x-admin-password'] = adminPw;
+  return api(path, { method: 'POST', headers, body: JSON.stringify(body) });
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- 客人預約 ----------
+async function loadServices() {
+  try {
+    const data = await api('/api/public?type=services');
+    services = data.services;
+    renderServices();
+    renderServiceOptions();
+  } catch (e) {
+    $('services').textContent = '服務載入失敗：' + e.message;
+  }
+}
+function renderServices() {
+  // 全部服務放同一個 grid，兩欄流動排列（避免每分類一個 grid 時單項只佔半寬）
+  let html = '<div class="svc-grid">';
+  for (const s of services) {
+    const price = s.price !== null && s.price !== undefined ? '・NT$' + s.price : '';
+    const cat = s.category && s.category !== s.name ? '<small class="svc-cat">' + esc(s.category) + '</small>' : '';
+    html += '<button class="svc' + (selService && selService.id === s.id ? ' on' : '') +
+      '" onclick="pickService(\'' + s.id + '\')">' + cat + esc(s.name) +
+      '<small>約 ' + fmtDur(s.duration_min) + price + '</small></button>';
+  }
+  html += '</div>';
+  $('services').innerHTML = services.length ? html : '目前沒有可預約的服務';
+}
+function pickService(id) {
+  selService = services.find((s) => s.id === id);
+  selTime = null;
+  renderServices();
+  loadSlots();
+}
+async function loadSlots() {
+  const date = $('bk-date').value;
+  if (!selService) { $('slots').innerHTML = '<p class="muted">請先選擇服務</p>'; return; }
+  if (!date) { $('slots').innerHTML = ''; return; }
+  $('slots').innerHTML = '<p class="muted">查詢時段中…</p>';
+  try {
+    const data = await api('/api/public?type=availability&date=' + date + '&duration=' + selService.duration_min);
+    if (data.closed) { $('slots').innerHTML = '<p class="muted">' + esc(data.reason) + '</p>'; return; }
+    let html = '<div class="slots">';
+    for (const s of data.slots) {
+      html += '<button class="slot' + (selTime === s.time ? ' on' : '') + '"' +
+        (s.available ? '' : ' disabled') + ' onclick="pickTime(\'' + s.time + '\')">' + s.time + '</button>';
+    }
+    html += '</div>';
+    $('slots').innerHTML = html;
+  } catch (e) {
+    $('slots').innerHTML = '<p class="muted">時段查詢失敗：' + esc(e.message) + '</p>';
+  }
+}
+function pickTime(t) { selTime = t; loadSlots(); }
+
+async function submitBooking() {
+  const btn = $('bk-submit');
+  try {
+    if (!selService) throw new Error('請先選擇服務');
+    if (!$('bk-date').value) throw new Error('請選擇日期');
+    if (!selTime) throw new Error('請選擇時間');
+    if (!$('bk-name').value.trim()) throw new Error('請填姓名');
+    if (!$('bk-phone').value.trim()) throw new Error('請填電話');
+    btn.disabled = true;
+    const data = await post('/api/public', {
+      action: 'create',
+      service_id: selService.id,
+      date: $('bk-date').value,
+      time: selTime,
+      name: $('bk-name').value,
+      phone: $('bk-phone').value,
+      nickname: $('bk-nickname').value,
+    });
+    const b = data.booking;
+    $('bk-msg').className = 'msg';
+    $('bk-success').classList.remove('hidden');
+    $('bk-code').textContent = b.code;
+    $('bk-detail').textContent = b.date + ' ' + b.start_time + '・' + b.service_name + '（約 ' + fmtDur(b.duration_min) + '）';
+    selTime = null;
+    loadSlots();
+  } catch (e) {
+    msg('bk-msg', e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- 我的預約 ----------
+const STATUS_TW = { booked: '待服務', done: '已完成', no_show: '未到', cancelled: '已取消' };
+async function lookupBooking() {
+  try {
+    const data = await post('/api/public', {
+      action: 'lookup', phone: $('my-phone').value, code: $('my-code').value,
+    });
+    $('my-msg').className = 'msg';
+    renderMyBooking(data.booking);
+  } catch (e) {
+    msg('my-msg', e.message);
+    $('my-result').innerHTML = '';
+  }
+}
+function renderMyBooking(b) {
+  let html = '<div class="item"><div class="t">' + esc(b.service_name) + '</div>' +
+    '<div>' + esc(b.date) + ' ' + esc(b.start_time) + '（約 ' + fmtDur(b.duration_min) + '）</div>' +
+    '<div class="muted">' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') +
+    '・代碼 ' + esc(b.code) + '</div>' +
+    '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>';
+  if (b.status === 'booked') {
+    html += '<button class="mini danger" style="margin-top:10px" onclick="cancelMyBooking()">取消這筆預約</button>';
+  }
+  html += '</div>';
+  $('my-result').innerHTML = html;
+}
+async function cancelMyBooking() {
+  if (!confirm('確定要取消這筆預約嗎？')) return;
+  try {
+    const data = await post('/api/public', {
+      action: 'cancel', phone: $('my-phone').value, code: $('my-code').value,
+    });
+    renderMyBooking(data.booking);
+    msg('my-msg', '預約已取消', true);
+  } catch (e) { msg('my-msg', e.message); }
+}
+
+// ---------- 店家管理 ----------
+function showAdminMain() {
+  adminLoggedIn = true;
+  IS_ADMIN_MODE = true;
+  localStorage.setItem(ADMIN_MODE_KEY, '1');
+  $('tab-admin').classList.remove('hidden');
+  $('admin-login').classList.add('hidden');
+  $('admin-main').classList.remove('hidden');
+  loadAdminAll();
+}
+async function tryAutoAdminLogin(showError) {
+  if (!adminPw) return false;
+  try {
+    await post('/api/admin', { action: 'login' }, true);
+    localStorage.setItem(ADMIN_PW_KEY, adminPw);
+    sessionStorage.removeItem('adminPw');
+    showAdminMain();
+    return true;
+  } catch (e) {
+    adminPw = '';
+    adminLoggedIn = false;
+    localStorage.removeItem(ADMIN_PW_KEY);
+    sessionStorage.removeItem('adminPw');
+    // 密碼失效（或被鎖定）就取消這台裝置的管理模式記錄；
+    // 若網址還帶 ?admin，保留登入畫面讓管理員重新輸入。
+    // admin.html 永遠保留店家管理分頁與登入畫面
+    IS_ADMIN_MODE = true;
+    $('tab-admin').classList.remove('hidden');
+    $('admin-main').classList.add('hidden');
+    $('admin-login').classList.remove('hidden');
+    if (showError) msg('admin-login-msg', /鎖定/.test(e.message) ? e.message : '已記住的密碼失效，請重新輸入');
+    return false;
+  }
+}
+async function adminLogin() {
+  adminPw = $('admin-pw').value;
+  try {
+    await post('/api/admin', { action: 'login' }, true);
+    localStorage.setItem(ADMIN_PW_KEY, adminPw);
+    sessionStorage.removeItem('adminPw');
+    $('admin-pw').value = '';
+    showAdminMain();
+  } catch (e) {
+    adminPw = '';
+    adminLoggedIn = false;
+    msg('admin-login-msg', e.message);
+  }
+}
+function adminLogout() {
+  adminPw = '';
+  adminLoggedIn = false;
+  localStorage.removeItem(ADMIN_PW_KEY);
+  localStorage.removeItem(ADMIN_MODE_KEY);
+  sessionStorage.removeItem('adminPw');
+  $('admin-pw').value = '';
+  $('admin-main').classList.add('hidden');
+  $('admin-login').classList.remove('hidden');
+  // admin.html 登出後留在店家管理登入畫面
+  IS_ADMIN_MODE = true;
+  $('tab-admin').classList.remove('hidden');
+  showTab('admin');
+}
+function loadAdminAll() {
+  if (!$('ad-date').value) $('ad-date').value = todayStr();
+  if (!$('bl-date').value) $('bl-date').value = todayStr();
+  if (!$('mb-date').value) $('mb-date').value = todayStr();
+  loadAdminDay();
+  loadAdminServices();
+}
+async function loadAdminDay() {
+  const date = $('ad-date').value || todayStr();
+  try {
+    const data = await post('/api/admin', { action: 'day', date }, true);
+    const list = data.bookings;
+    $('ad-bookings').innerHTML = list.length ? list.map((b) =>
+      '<div class="item"><div class="t">' + esc(b.start_time) + ' ' + esc(b.service_name) +
+      ' <span class="muted">約 ' + fmtDur(b.duration_min) + '</span></div>' +
+      '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
+      '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>' +
+      '<div class="row" style="margin-top:8px">' +
+      '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'done\')">完成</button>' +
+      '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'no_show\')">未到</button>' +
+      '<button class="mini danger" onclick="setStatus(\'' + b.id + '\',\'cancelled\')">取消</button>' +
+      (b.status !== 'booked' ? '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'booked\')">恢復待服務</button>' : '') +
+      '</div></div>'
+    ).join('') : '<p class="muted">這天還沒有預約。</p>';
+    $('ad-blocks').innerHTML = data.blocks.length ? data.blocks.map((bl) =>
+      '<div class="item"><span>' + (bl.start_time ? esc(bl.start_time) + '–' + esc(bl.end_time) : '整天店休') +
+      (bl.reason ? '・' + esc(bl.reason) : '') + '</span> ' +
+      '<button class="mini danger" onclick="deleteBlock(\'' + bl.id + '\')">刪除</button></div>'
+    ).join('') : '<p class="muted">這天沒有店休設定。</p>';
+  } catch (e) {
+    $('ad-bookings').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+async function setStatus(id, status) {
+  try {
+    await post('/api/admin', { action: 'setStatus', id, status }, true);
+    loadAdminDay();
+  } catch (e) { alert(e.message); }
+}
+async function addBlock() {
+  try {
+    await post('/api/admin', {
+      action: 'addBlock',
+      date: $('bl-date').value,
+      start_time: $('bl-start').value || null,
+      end_time: $('bl-end').value || null,
+      reason: $('bl-reason').value,
+    }, true);
+    msg('bl-msg', '已新增', true);
+    $('ad-date').value = $('bl-date').value;
+    loadAdminDay();
+  } catch (e) { msg('bl-msg', e.message); }
+}
+async function deleteBlock(id) {
+  try {
+    await post('/api/admin', { action: 'deleteBlock', id }, true);
+    loadAdminDay();
+  } catch (e) { alert(e.message); }
+}
+function renderServiceOptions() {
+  $('mb-service').innerHTML = services.map((s) =>
+    '<option value="' + s.id + '">' + esc(s.category) + '・' + esc(s.name) + '（' + fmtDur(s.duration_min) + '）</option>'
+  ).join('');
+}
+async function manualBooking() {
+  try {
+    const data = await post('/api/admin', {
+      action: 'manualBooking',
+      service_id: $('mb-service').value,
+      date: $('mb-date').value,
+      time: $('mb-time').value,
+      name: $('mb-name').value,
+      phone: $('mb-phone').value,
+      nickname: $('mb-nickname').value,
+    }, true);
+    msg('mb-msg', '已新增，代碼 ' + data.booking.code, true);
+    $('ad-date').value = $('mb-date').value;
+    loadAdminDay();
+  } catch (e) { msg('mb-msg', e.message); }
+}
+async function loadAdminServices() {
+  try {
+    const data = await post('/api/admin', { action: 'services' }, true);
+    $('ad-services').innerHTML = data.services.map((s) =>
+      '<div class="item">' +
+      '<div class="row"><div><label>分類</label><input id="cat-' + s.id + '" value="' + esc(s.category) + '"></div>' +
+      '<div><label>項目名稱</label><input id="name-' + s.id + '" value="' + esc(s.name) + '"></div></div>' +
+      '<div class="row"><div><label>時間（分鐘）</label><input id="dur-' + s.id + '" type="number" min="5" step="5" value="' + s.duration_min + '"></div>' +
+      '<div><label>價格（選填）</label><input id="price-' + s.id + '" type="number" min="0" value="' + (s.price ?? '') + '" placeholder="留空不顯示"></div></div>' +
+      '<div class="row" style="margin-top:10px">' +
+      '<button class="mini" onclick="saveService(\'' + s.id + '\')">儲存修改</button>' +
+      '<button class="mini danger" onclick="deleteService(\'' + s.id + '\',\'' + esc(s.name) + '\')">刪除項目</button>' +
+      '</div></div>'
+    ).join('');
+  } catch (e) {
+    $('ad-services').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+async function saveService(id) {
+  try {
+    await post('/api/admin', {
+      action: 'saveService', id,
+      category: $('cat-' + id).value,
+      name: $('name-' + id).value,
+      duration_min: $('dur-' + id).value,
+      price: $('price-' + id).value,
+    }, true);
+    msg('sv-msg', '已儲存', true);
+    loadServices();
+    loadAdminServices();
+  } catch (e) { msg('sv-msg', e.message); }
+}
+async function addService() {
+  try {
+    await post('/api/admin', {
+      action: 'saveService',
+      category: $('sv-category').value,
+      name: $('sv-name').value,
+      duration_min: $('sv-duration').value,
+      price: $('sv-price').value,
+    }, true);
+    msg('sv-msg', '已新增項目', true);
+    $('sv-name').value = ''; $('sv-duration').value = ''; $('sv-price').value = '';
+    loadServices();
+    loadAdminServices();
+  } catch (e) { msg('sv-msg', e.message); }
+}
+async function deleteService(id, name) {
+  if (!confirm('確定刪除「' + name + '」嗎？')) return;
+  try {
+    await post('/api/admin', { action: 'deleteService', id }, true);
+    loadServices();
+    loadAdminServices();
+  } catch (e) { alert(e.message); }
+}
+
+// ---------- 初始化 ----------
+$('bk-date').min = todayStr();
+$('bk-date').value = todayStr();
+$('bk-date').addEventListener('change', loadSlots);
+loadServices().then(loadSlots);
+openAdmin(); // admin.html 一打開就進店家管理（有記住密碼會自動登入）
+</script>
+</body>
+</html>
