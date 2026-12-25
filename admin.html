@@ -73,7 +73,7 @@
   .msg.err { display: block; background: #5a1f1f; color: #ffd9d9; }
   .msg.ok { display: block; background: #1c4a3a; color: #d8f3e3; }
   .code { font-size: 34px; letter-spacing: 6px; font-weight: bold; color: #e8c87a; text-align: center; margin: 8px 0; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
   .row > * { flex: 1 1 0; min-width: 0; }
   .mini {
     padding: 8px 12px; font-size: 15px; border-radius: 999px; cursor: pointer;
@@ -90,6 +90,24 @@
   .hidden { display: none !important; }
   .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: #d8b45a; color: #123d34; font-size: 20px; font-weight: 700; padding: 14px 34px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 9999; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* 版面稽核修正：統一欄位高度、避免標籤/按鈕/長文字撐歪或溢出 */
+  .wrap { width: 100%; }
+  header img { display: block; margin: 0 auto; max-width: 100%; object-fit: cover; }
+  h1, .hours, h2, h3, label, .muted, .msg, .item { overflow-wrap: anywhere; }
+  .tabs button { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+  input, select { height: 52px; line-height: normal; }
+  input[type="date"], input[type="time"] { height: 52px; min-height: 52px; text-align: center; }
+  input[type="time"]::-webkit-date-and-time-value { text-align: center; }
+  .svc { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow-wrap: anywhere; }
+  .slot { min-height: 48px; white-space: nowrap; }
+  .row > div { min-width: 0; }
+  #ad-date { flex: 1 1 170px; }
+  .mini { min-height: 40px; white-space: nowrap; }
+  .item .row .mini { flex: 1 1 0; }
+  .big-btn { padding-left: 12px; padding-right: 12px; overflow-wrap: anywhere; }
+  .code { font-size: clamp(26px, 9vw, 34px); overflow-wrap: anywhere; }
+  .toast { max-width: calc(100vw - 32px); text-align: center; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -174,9 +192,10 @@
         <label>日期</label>
         <input type="date" id="bl-date">
         <div class="row">
-          <div><label>開始（整天店休留空）</label><input type="time" id="bl-start"></div>
-          <div><label>結束</label><input type="time" id="bl-end"></div>
+          <div><label>開始時間</label><input type="time" id="bl-start"></div>
+          <div><label>結束時間</label><input type="time" id="bl-end"></div>
         </div>
+        <p class="muted" style="margin:6px 0 0">整天店休：開始與結束都留空。</p>
         <label>原因（選填）</label>
         <input id="bl-reason" placeholder="例如：進修、休假">
         <button class="big-btn" onclick="addBlock()">新增店休 / 擋時段</button>
