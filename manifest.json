@@ -1,0 +1,11 @@
+{
+  "name": "線上預約",
+  "short_name": "線上預約",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b2e25",
+  "theme_color": "#0b2e25",
+  "icons": [
+    { "src": "/icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
