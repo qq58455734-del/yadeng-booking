@@ -10,8 +10,23 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b2e25">
 <link rel="manifest" href="/manifest.json">
+<script>
+// 管理員從 /?admin 加入主畫面時，讓主畫面啟動也帶 ?admin（iOS 會用 manifest 的 start_url，
+// 一般 manifest 是 "/"，會把 ?admin 弄丟）。客人網址沒有 ?admin，不受影響。
+if (new URLSearchParams(location.search).has('admin')) {
+  var adminManifest = {
+    name: '雅登線上預約', short_name: '雅登線上預約',
+    start_url: '/?admin', display: 'standalone',
+    background_color: '#0b2e25', theme_color: '#0b2e25',
+    icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
+  };
+  document.querySelector('link[rel="manifest"]').href =
+    URL.createObjectURL(new Blob([JSON.stringify(adminManifest)], { type: 'application/manifest+json' }));
+}
+</script>
 <style>
-  * { box-sizing: border-box; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
   body {
     margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
     background: #0b2e25; color: #f3ead8; font-size: 17px; line-height: 1.5;
@@ -23,19 +38,26 @@
   .hours { color: #cdbf9f; margin: 0 0 16px; }
   .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
   .tabs button {
-    flex: 1; padding: 13px 0; font-size: 18px; border-radius: 999px;
+    flex: 1 1 0; min-width: 0; padding: 13px 0; font-size: 18px; border-radius: 999px;
     border: 1px solid #e8c87a; background: transparent; color: #e8c87a; cursor: pointer;
   }
   .tabs button.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
-  .card { background: #123a2f; border: 1px solid #2a5a4a; border-radius: 16px; padding: 14px; margin-bottom: 16px; }
+  .card { max-width: 100%; min-width: 0; background: #123a2f; border: 1px solid #2a5a4a; border-radius: 16px; padding: 14px; margin-bottom: 16px; }
   h2 { font-size: 20px; margin: 0 0 12px; color: #e8c87a; }
   h3 { font-size: 17px; margin: 18px 0 8px; color: #e8c87a; }
   label { display: block; margin: 12px 0 4px; color: #cdbf9f; }
-  input, select {
-    width: 100%; padding: 12px; font-size: 17px; border-radius: 10px;
+  input, select, textarea, button { max-width: 100%; min-width: 0; font: inherit; }
+  input, select, textarea {
+    display: block; width: 100%; padding: 12px; font-size: 17px; border-radius: 10px;
     border: 1px solid #2a5a4a; background: #0b2e25; color: #f3ead8;
   }
-  .svc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  /* iOS 日期/時間欄位有原生最小寬度，不拿掉外觀會撐出卡片右邊 */
+  input[type="date"], input[type="time"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; max-width: 100%; min-width: 0; min-height: 49px;
+  }
+  input[type="date"]::-webkit-date-and-time-value { text-align: center; }
+  .svc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
   .svc {
     padding: 10px 6px; border-radius: 12px; border: 1px solid #2a5a4a;
     background: #0b2e25; color: #f3ead8; font-size: 16px; cursor: pointer; text-align: center;
@@ -44,7 +66,7 @@
   .svc small.svc-cat { color: #e8c87a; font-size: 12px; margin: 0 0 2px; }
   .svc.on { border-color: #e8c87a; background: #1c4a3a; box-shadow: 0 0 0 1px #e8c87a inset; }
   .cat { color: #e8c87a; font-weight: bold; margin: 16px 0 8px; }
-  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .slot {
     padding: 11px 0; border-radius: 10px; border: 1px solid #2a5a4a;
     background: #0b2e25; color: #f3ead8; font-size: 16px; cursor: pointer;
@@ -52,8 +74,8 @@
   .slot.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
   .slot:disabled { opacity: .3; text-decoration: line-through; cursor: not-allowed; }
   @media (min-width: 700px) {
-    .svc-grid { grid-template-columns: 1fr 1fr; }
-    .slots { grid-template-columns: repeat(6, 1fr); }
+    .svc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .card { padding: 24px 28px; }
   }
   .big-btn {
@@ -66,7 +88,7 @@
   .msg.ok { display: block; background: #1c4a3a; color: #d8f3e3; }
   .code { font-size: 34px; letter-spacing: 6px; font-weight: bold; color: #e8c87a; text-align: center; margin: 8px 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .row > * { flex: 1; }
+  .row > * { flex: 1 1 0; min-width: 0; }
   .mini {
     padding: 8px 12px; font-size: 15px; border-radius: 999px; cursor: pointer;
     border: 1px solid #e8c87a; background: transparent; color: #e8c87a; flex: none;
@@ -214,9 +236,16 @@ let services = [];
 let selService = null;
 let selTime = null;
 const ADMIN_PW_KEY = 'yadengAdminPw';
-// 管理入口只在專屬網址 /?admin 出現，客人頁面完全看不到店家管理
-const IS_ADMIN_MODE = new URLSearchParams(location.search).has('admin');
+const ADMIN_MODE_KEY = 'yadengAdminMode';
+// 管理入口只在專屬網址 /?admin 出現，客人頁面完全看不到店家管理。
+// 但 iOS 從 /?admin 加入主畫面後，啟動網址會變回 "/"（?admin 被吃掉），
+// 所以管理員登入成功後在這台裝置記住管理模式，之後主畫面開啟也看得到店家管理分頁。
+// 從沒進過 /?admin、也沒登入過的客人裝置沒有這個記錄，永遠看不到。
+const HAS_ADMIN_QUERY = new URLSearchParams(location.search).has('admin');
 let adminPw = localStorage.getItem(ADMIN_PW_KEY) || sessionStorage.getItem('adminPw') || '';
+let IS_ADMIN_MODE = HAS_ADMIN_QUERY ||
+  localStorage.getItem(ADMIN_MODE_KEY) === '1' ||
+  !!localStorage.getItem(ADMIN_PW_KEY);
 let adminLoggedIn = false;
 
 function showTab(name) {
@@ -385,6 +414,8 @@ async function cancelMyBooking() {
 // ---------- 店家管理 ----------
 function showAdminMain() {
   adminLoggedIn = true;
+  IS_ADMIN_MODE = true;
+  localStorage.setItem(ADMIN_MODE_KEY, '1');
   $('tab-admin').classList.remove('hidden');
   $('admin-login').classList.add('hidden');
   $('admin-main').classList.remove('hidden');
@@ -403,6 +434,13 @@ async function tryAutoAdminLogin(showError) {
     adminLoggedIn = false;
     localStorage.removeItem(ADMIN_PW_KEY);
     sessionStorage.removeItem('adminPw');
+    // 密碼失效（或被鎖定）就取消這台裝置的管理模式記錄；
+    // 若網址還帶 ?admin，保留登入畫面讓管理員重新輸入。
+    if (!HAS_ADMIN_QUERY) {
+      IS_ADMIN_MODE = false;
+      localStorage.removeItem(ADMIN_MODE_KEY);
+      $('tab-admin').classList.add('hidden');
+    }
     $('admin-main').classList.add('hidden');
     $('admin-login').classList.remove('hidden');
     if (showError) msg('admin-login-msg', /鎖定/.test(e.message) ? e.message : '已記住的密碼失效，請重新輸入');
@@ -427,11 +465,16 @@ function adminLogout() {
   adminPw = '';
   adminLoggedIn = false;
   localStorage.removeItem(ADMIN_PW_KEY);
+  localStorage.removeItem(ADMIN_MODE_KEY);
   sessionStorage.removeItem('adminPw');
   $('admin-pw').value = '';
   $('admin-main').classList.add('hidden');
   $('admin-login').classList.remove('hidden');
-  msg('admin-login-msg', '已登出，這台裝置不再記住密碼', true);
+  // 登出 = 退出管理模式：這台裝置回到客人頁面，看不到店家管理分頁。
+  // 之後要再進管理，重新用專屬網址 /?admin 登入即可。
+  IS_ADMIN_MODE = false;
+  $('tab-admin').classList.add('hidden');
+  showTab('book');
 }
 function loadAdminAll() {
   if (!$('ad-date').value) $('ad-date').value = todayStr();
@@ -574,7 +617,14 @@ $('bk-date').min = todayStr();
 $('bk-date').value = todayStr();
 $('bk-date').addEventListener('change', loadSlots);
 loadServices().then(loadSlots);
-if (IS_ADMIN_MODE) openAdmin();
+if (HAS_ADMIN_QUERY) {
+  openAdmin();
+} else if (IS_ADMIN_MODE) {
+  // 主畫面啟動（網址沒有 ?admin）但這台裝置是管理員的：顯示店家管理分頁，
+  // 先停在預約頁，背景用記住的密碼自動登入，點分頁直接看預約。
+  $('tab-admin').classList.remove('hidden');
+  if (adminPw) tryAutoAdminLogin(false);
+}
 </script>
 </body>
 </html>
