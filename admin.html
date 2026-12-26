@@ -131,6 +131,16 @@
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
+  /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
+  .day-booking { padding: 10px 12px; margin-bottom: 8px; }
+  .day-booking.dim { opacity: .55; }
+  .day-booking-head { display: flex; align-items: center; gap: 8px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .day-booking-main { flex: 1 1 auto; min-width: 0; font-weight: bold; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .day-booking-status { flex: none; font-size: 14px; font-weight: bold; white-space: nowrap; }
+  .day-booking-chevron { flex: none; color: #e8c87a; font-size: 15px; transition: transform .2s; }
+  .day-booking.open .day-booking-chevron { transform: rotate(180deg); }
+  .day-booking-detail { display: none; margin-top: 10px; }
+  .day-booking.open .day-booking-detail { display: block; }
 </style>
 </head>
 <body>
@@ -855,22 +865,30 @@ function loadAdminAll() {
   loadAdminDay();
   loadAdminServices();
 }
+function toggleDayBooking(head) {
+  const card = head.closest('.day-booking');
+  const open = card.classList.toggle('open');
+  head.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 async function loadAdminDay() {
   const date = $('ad-date').value || todayStr();
   try {
     const data = await post('/api/admin', { action: 'day', date }, true);
     const list = data.bookings;
     $('ad-bookings').innerHTML = list.length ? list.map((b) =>
-      '<div class="item"><div class="t">' + esc(b.start_time) + ' ' + esc(b.service_name) +
-      ' <span class="muted">約 ' + fmtDur(b.duration_min) + '</span></div>' +
-      '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '・代碼 ' + esc(b.code) + '</div>' +
-      '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>' +
+      '<div class="item day-booking' + (b.status === 'done' || b.status === 'cancelled' ? ' dim' : '') + '">' +
+      '<div class="day-booking-head" role="button" tabindex="0" aria-expanded="false" onclick="toggleDayBooking(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();toggleDayBooking(this);}">' +
+      '<span class="day-booking-main">' + esc(b.start_time) + ' ' + esc(b.service_name) + ' ' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '</span>' +
+      '<span class="day-booking-status status-' + b.status + '">' + (STATUS_TW[b.status] || b.status) + '</span>' +
+      '<span class="day-booking-chevron">▾</span></div>' +
+      '<div class="day-booking-detail">' +
+      '<div class="muted">約 ' + fmtDur(b.duration_min) + '・' + esc(b.phone) + '・代碼 ' + esc(b.code) + '</div>' +
       '<div class="status-btns">' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'done\')">完成</button>' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'no_show\')">未到</button>' +
       '<button class="mini danger" onclick="setStatus(\'' + b.id + '\',\'cancelled\')">取消</button>' +
       (b.status !== 'booked' ? '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'booked\')">恢復待服務</button>' : '') +
-      '</div></div>'
+      '</div></div></div>'
     ).join('') : '<p class="muted">這天還沒有預約。</p>';
     $('ad-blocks').innerHTML = data.blocks.length ? data.blocks.map((bl) =>
       '<div class="item"><span>' + (bl.start_time ? esc(bl.start_time) + '–' + esc(bl.end_time) : '整天店休') +
