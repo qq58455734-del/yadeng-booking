@@ -73,6 +73,7 @@ if (new URLSearchParams(location.search).has('admin')) {
   }
   .slot.on { background: #e8c87a; color: #0b2e25; font-weight: bold; }
   .slot:disabled { opacity: .3; text-decoration: line-through; cursor: not-allowed; }
+  .slot.past { opacity: .3; color: #8a8a8a; text-decoration: line-through; cursor: not-allowed; }
   @media (min-width: 700px) {
     .svc-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -86,7 +87,7 @@ if (new URLSearchParams(location.search).has('admin')) {
   .msg { margin-top: 12px; padding: 12px; border-radius: 10px; display: none; }
   .msg.err { display: block; background: #5a1f1f; color: #ffd9d9; }
   .msg.ok { display: block; background: #1c4a3a; color: #d8f3e3; }
-  .code { font-size: 34px; letter-spacing: 6px; font-weight: bold; color: #e8c87a; text-align: center; margin: 8px 0; }
+  .code { font-size: 34px; letter-spacing: 2px; font-weight: bold; color: #e8c87a; text-align: center; margin: 8px 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
   .row > * { flex: 1 1 0; min-width: 0; }
   .mini {
@@ -199,7 +200,7 @@ if (new URLSearchParams(location.search).has('admin')) {
       <label>電話</label>
       <input id="my-phone" type="tel" placeholder="預約時填的電話">
       <label>預約代碼</label>
-      <input id="my-code" placeholder="6 碼代碼" style="text-transform:uppercase">
+      <input id="my-code" placeholder="例：1226-01" style="text-transform:uppercase">
       <button class="big-btn" onclick="lookupBooking()">查詢</button>
       <div class="msg" id="my-msg"></div>
       <div id="my-result" style="margin-top:14px"></div>
@@ -219,8 +220,8 @@ if (new URLSearchParams(location.search).has('admin')) {
       <div class="card">
         <h2>當日預約</h2>
         <div class="row">
-          <input type="date" id="ad-date">
-          <button class="mini" onclick="loadAdminDay()">查看</button>
+          <input type="date" id="ad-date" onchange="loadAdminDay()">
+          <button class="mini" onclick="loadAdminDay()">重新整理</button>
           <button class="mini" onclick="adminLogout()">登出</button>
         </div>
         <div id="ad-bookings" style="margin-top:14px"></div>
@@ -385,16 +386,25 @@ async function loadSlots() {
   try {
     const data = await api('/api/public?type=availability&date=' + date + '&duration=' + selService.duration_min);
     if (data.closed) { $('slots').innerHTML = '<p class="muted">' + esc(data.reason) + '</p>'; return; }
+    if (selTime && isPastSlot(date, selTime)) selTime = null;
     let html = '<div class="slots">';
     for (const s of data.slots) {
-      html += '<button class="slot' + (selTime === s.time ? ' on' : '') + '"' +
-        (s.available ? '' : ' disabled') + ' onclick="pickTime(\'' + s.time + '\')">' + s.time + '</button>';
+      const past = s.past || isPastSlot(date, s.time);
+      html += '<button class="slot' + (selTime === s.time && !past ? ' on' : '') + (past ? ' past' : '') + '"' +
+        (s.available && !past ? '' : ' disabled') + ' onclick="pickTime(\'' + s.time + '\')">' + s.time + '</button>';
     }
     html += '</div>';
     $('slots').innerHTML = html;
   } catch (e) {
     $('slots').innerHTML = '<p class="muted">時段查詢失敗：' + esc(e.message) + '</p>';
   }
+}
+function isPastSlot(date, time) {
+  if (date !== todayStr()) return false;
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const p = String(time).split(':');
+  return Number(p[0]) * 60 + Number(p[1]) <= nowMin;
 }
 function pickTime(t) { selTime = t; loadSlots(); }
 
@@ -404,6 +414,7 @@ async function submitBooking() {
     if (!selService) throw new Error('請先選擇服務');
     if (!$('bk-date').value) throw new Error('請選擇日期');
     if (!selTime) throw new Error('請選擇時間');
+    if (isPastSlot($('bk-date').value, selTime)) { selTime = null; loadSlots(); throw new Error('這個時段已經過去了，請重新選擇時間'); }
     if (!$('bk-name').value.trim()) throw new Error('請填姓名');
     if (!$('bk-phone').value.trim()) throw new Error('請填電話');
     btn.disabled = true;
@@ -565,7 +576,10 @@ function forgetRememberedBooking(i) {
 }
 async function lookupBooking() {
   try {
-    const phone = $('my-phone').value.trim(), code = $('my-code').value.trim().toUpperCase();
+    let code = $('my-code').value.trim().toUpperCase().replace(/\s+/g, '');
+    const cm = /^(\d{4})-?(\d{1,3})$/.exec(code);
+    if (cm) code = cm[1] + '-' + cm[2].padStart(2, '0');
+    const phone = $('my-phone').value.trim();
     const data = await post('/api/public', { action: 'lookup', phone, code });
     $('my-msg').className = 'msg';
     manualLookup = { phone, code };
@@ -673,7 +687,7 @@ async function loadAdminDay() {
     $('ad-bookings').innerHTML = list.length ? list.map((b) =>
       '<div class="item"><div class="t">' + esc(b.start_time) + ' ' + esc(b.service_name) +
       ' <span class="muted">約 ' + fmtDur(b.duration_min) + '</span></div>' +
-      '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
+      '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '・代碼 ' + esc(b.code) + '</div>' +
       '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>' +
       '<div class="status-btns">' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'done\')">完成</button>' +
