@@ -143,6 +143,8 @@ if (new URLSearchParams(location.search).has('admin')) {
   .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .bell-head h2 { margin: 0; }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
+  .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
 </style>
 </head>
 <body>
@@ -152,7 +154,7 @@ if (new URLSearchParams(location.search).has('admin')) {
   <span id="bell-badge" class="bell-badge hidden"></span>
 </button>
 <div id="bell-panel" class="bell-panel hidden" onclick="event.stopPropagation()">
-  <div class="bell-head"><h2>新預約</h2><button class="mini" onclick="closeBellPanel()">關閉</button></div>
+  <div class="bell-head"><h2>預約通知</h2><div class="bell-actions"><button class="mini" onclick="clearBellHistory()">清除記錄</button><button class="mini" onclick="closeBellPanel()">關閉</button></div></div>
   <div id="bell-list"></div>
 </div>
 <div class="wrap">
@@ -627,11 +629,13 @@ async function cancelMyBooking() {
 // 兩者一起用：同時間建立、或時間字串精度不同時，也不會重複跳徽章或漏掉。
 const BELL_LAST_SEEN_KEY = 'yadengAdminBellLastSeen';
 const BELL_SEEN_IDS_KEY = 'yadengAdminBellSeenIds';
+const BELL_HISTORY_KEY = 'yadengAdminBellHistory'; // 通知歷史：看過徽章歸零，清單仍保留在這台手機
+const BELL_HISTORY_INIT_KEY = 'yadengAdminBellHistoryInit'; // 歷史已建立/已清除過，避免清除後又自動補回
 let bellTimer = null;
 let bellPolling = false;
 let bellFirstPoll = true;
 let bellNewBookings = [];   // 尚未點開看的新預約（徽章數字）
-let bellPanelBookings = []; // 鈴鐺清單目前顯示的預約（點開後徽章歸零，清單保留）
+let bellPanelBookings = []; // 鈴鐺通知歷史（存在 localStorage，關閉/重開頁面都還在）
 
 function bellSeenIds() {
   try {
@@ -652,6 +656,46 @@ function markBellSeen(bookings) {
     if (lastSeen) localStorage.setItem(BELL_LAST_SEEN_KEY, lastSeen);
   } catch (e) {}
 }
+function bellHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BELL_HISTORY_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+function saveBellHistory(list) {
+  try { localStorage.setItem(BELL_HISTORY_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+}
+function bellKey(b) { return b.id || ((b.code || '') + '|' + (b.date || '') + '|' + (b.phone || '')); }
+// 把預約併入通知歷史（去重、最新在上、最多留 100 筆）；unread=true 時顯示「新」標籤
+function addBellHistory(bookings, unread) {
+  const list = bellHistory();
+  const byKey = new Map(list.map((b) => [bellKey(b), b]));
+  for (const b of bookings || []) {
+    const k = bellKey(b);
+    if (!k) continue;
+    const old = byKey.get(k);
+    byKey.set(k, Object.assign({}, old || {}, b, { bell_unread: unread ? true : !!(old && old.bell_unread) }));
+  }
+  bellPanelBookings = Array.from(byKey.values())
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    .slice(0, 100);
+  saveBellHistory(bellPanelBookings);
+  return bellPanelBookings;
+}
+function markBellHistoryRead() {
+  // 只把存起來的記錄標為已看；畫面上這次仍顯示「新」，下次打開就沒有了
+  saveBellHistory(bellHistory().map((b) => Object.assign({}, b, { bell_unread: false })));
+}
+function clearBellHistory() {
+  if (!bellHistory().length && !bellPanelBookings.length) { showToast('目前沒有通知記錄'); return; }
+  if (!confirm('確定要清除全部通知記錄嗎？預約本身不會被取消。')) return;
+  try { localStorage.removeItem(BELL_HISTORY_KEY); localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
+  bellPanelBookings = [];
+  bellNewBookings = [];
+  updateBellBadge();
+  renderBellList();
+  showToast('通知記錄已清除 ✓');
+}
 function isBellNew(b, seenIds, lastSeen) {
   if (b.id && seenIds.includes(b.id)) return false;
   if (!lastSeen) return true; // 這台裝置第一次用鈴鐺：現有待服務預約都算還沒看過
@@ -667,26 +711,28 @@ function updateBellBadge() {
 function renderBellList() {
   $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b) =>
     '<button class="item bell-item" onclick="goBellBooking(\'' + esc(b.date) + '\')">' +
-    '<div class="t">' + esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
+    '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') + esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
     '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
     '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約</div></button>'
-  ).join('') : '<p class="muted" style="margin:0">目前沒有新預約。</p>';
+  ).join('') : '<p class="muted" style="margin:0">目前沒有通知記錄。</p>';
 }
 function toggleBellPanel(event) {
   if (event) event.stopPropagation();
   const panel = $('bell-panel');
   if (!panel.classList.contains('hidden')) { closeBellPanel(); return; }
-  // 點開 = 看過了：清單先留著看，徽章歸零並記住已看
-  bellPanelBookings = bellNewBookings.slice();
+  // 點開 = 看過了：徽章歸零，但通知歷史保留，之後再點鈴鐺還看得到
+  bellPanelBookings = bellHistory();
+  addBellHistory(bellNewBookings, true);
   markBellSeen(bellNewBookings);
   bellNewBookings = [];
   updateBellBadge();
   renderBellList();
+  markBellHistoryRead();
   panel.classList.remove('hidden');
 }
 function closeBellPanel() {
+  // 只關閉面板，不清除通知歷史
   $('bell-panel').classList.add('hidden');
-  bellPanelBookings = [];
 }
 function goBellBooking(date) {
   closeBellPanel();
@@ -702,6 +748,11 @@ async function pollBellBookings() {
   bellPolling = true;
   try {
     const data = await post('/api/admin', { action: 'upcoming' }, true);
+    if (!localStorage.getItem(BELL_HISTORY_INIT_KEY)) {
+      // 升級後第一次：把現有待服務預約補進通知歷史，之前看過消失的也找得回來
+      addBellHistory(data.bookings || [], false);
+      try { localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
+    }
     const seenIds = bellSeenIds();
     const lastSeen = localStorage.getItem(BELL_LAST_SEEN_KEY) || '';
     const fresh = (data.bookings || [])
@@ -710,14 +761,15 @@ async function pollBellBookings() {
     const known = new Set(bellNewBookings.concat(bellPanelBookings).map((b) => b.id));
     const discovered = fresh.filter((b) => !known.has(b.id));
     if (!$('bell-panel').classList.contains('hidden')) {
-      // 清單開著時來的新預約直接併入清單，算已看到，徽章維持 0
-      const shown = new Set(bellPanelBookings.map((b) => b.id));
-      bellPanelBookings = fresh.filter((b) => !shown.has(b.id)).concat(bellPanelBookings);
+      // 清單開著時來的新預約直接併入通知歷史，算已看到，徽章維持 0
+      addBellHistory(fresh, false);
       bellNewBookings = [];
       markBellSeen(fresh);
       renderBellList();
+      markBellHistoryRead();
     } else {
       bellNewBookings = fresh;
+      if (fresh.length) addBellHistory(fresh, true); // 先存進歷史，關掉頁面也不會不見
       if (!bellFirstPoll && discovered.length) showToast('有新預約 ' + discovered.length + ' 筆');
     }
     bellFirstPoll = false;
@@ -729,6 +781,7 @@ async function pollBellBookings() {
   }
 }
 function startBellPolling() {
+  bellPanelBookings = bellHistory(); // 先載入之前的通知歷史
   bellFirstPoll = true; // 登入當下查到的積壓預約只顯示徽章，不跳提示
   updateBellBadge();
   pollBellBookings();
