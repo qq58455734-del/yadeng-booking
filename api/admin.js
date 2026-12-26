@@ -161,17 +161,35 @@ module.exports = async (req, res) => {
         name: String(name).trim(),
         duration_min: Number(duration_min),
         price: price === '' || price === null || price === undefined ? null : Number(price),
-        sort: sort === undefined ? 0 : Number(sort),
         active: active === undefined ? true : !!active,
       };
+      // 沒帶 sort 就不動原本排序（以前會被重置成 0，改分類後位置就跑掉）
+      if (sort !== undefined && sort !== null && sort !== '') row.sort = Number(sort);
       if (!(row.duration_min > 0)) return res.status(400).json({ error: '時間必須大於 0 分鐘' });
       let saved;
       if (id) {
         saved = await sb(`services?id=eq.${id}`, { method: 'PATCH', body: row });
       } else {
+        if (row.sort === undefined) {
+          // 新項目沒指定排序就排到最後
+          const last = await sb('services?order=sort.desc&limit=1&select=sort');
+          row.sort = (last.length ? Number(last[0].sort) || 0 : 0) + 1;
+        }
         saved = await sb('services', { method: 'POST', body: row });
       }
       return res.status(200).json({ service: saved[0] });
+    }
+
+    if (action === 'reorderServices') {
+      const order = body.order;
+      if (!Array.isArray(order) || !order.length || order.some((x) => typeof x !== 'string' || !x)) {
+        return res.status(400).json({ error: '排序資料錯誤' });
+      }
+      for (let i = 0; i < order.length; i++) {
+        await sb(`services?id=eq.${order[i]}`, { method: 'PATCH', body: { sort: i + 1 } });
+      }
+      const services = await sb('services?order=sort.asc,created_at.asc&select=*');
+      return res.status(200).json({ services });
     }
 
     if (action === 'deleteService') {
