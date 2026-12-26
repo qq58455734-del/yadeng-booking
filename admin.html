@@ -105,9 +105,22 @@
   #ad-date { flex: 1 1 170px; }
   .mini { min-height: 40px; white-space: nowrap; }
   .item .row .mini { flex: 1 1 0; }
+  .status-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .status-btns .mini { width: 100%; padding-left: 4px; padding-right: 4px; }
   .big-btn { padding-left: 12px; padding-right: 12px; overflow-wrap: anywhere; }
   .code { font-size: clamp(26px, 9vw, 34px); overflow-wrap: anywhere; }
   .toast { max-width: calc(100vw - 32px); text-align: center; white-space: nowrap; }
+  .success-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+  .success-actions .big-btn { margin-top: 0; min-height: 56px; font-size: 18px; white-space: nowrap; }
+  .success-actions .cancel-btn { background: transparent; border: 2px solid #e08a8a; color: #ffb3b3; }
+  .my-booking-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+  .my-booking-actions .mini { width: 100%; min-height: 48px; padding-left: 4px; padding-right: 4px; font-size: 16px; }
+  .my-booking-actions .mini:only-child { grid-column: 1 / -1; }
+  /* 服務項目排序：位置標示 + 上移/下移 */
+  .sort-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 4px; }
+  .sort-pos { color: #e8c87a; font-weight: bold; white-space: nowrap; }
+  .sort-row .mini { width: 100%; padding-left: 4px; padding-right: 4px; }
+  .mini:disabled { opacity: .3; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -147,10 +160,14 @@
       <button class="big-btn" id="bk-submit" onclick="submitBooking()">確認預約</button>
       <div class="msg" id="bk-msg"></div>
       <div id="bk-success" class="hidden">
-        <p style="text-align:center;margin-bottom:0">預約完成！您的預約代碼</p>
+        <p style="text-align:center;margin-bottom:0" id="bk-success-title">預約完成！您的預約代碼</p>
         <div class="code" id="bk-code"></div>
         <p class="muted" style="text-align:center" id="bk-detail"></p>
-        <p class="muted" style="text-align:center">查詢或取消預約時，請用「電話 + 代碼」。</p>
+        <p class="muted" style="text-align:center" id="bk-success-note">時間沒問題請按「確認完成」；臨時不能來，可直接取消這筆預約。預約已記在這支手機，之後點「我的預約」直接看。</p>
+        <div class="success-actions" id="bk-success-actions">
+          <button class="big-btn" id="bk-confirm-done" onclick="confirmBookingDone()">確認完成</button>
+          <button class="big-btn cancel-btn" id="bk-cancel-current" onclick="cancelCurrentBooking()">取消這筆預約</button>
+        </div>
       </div>
     </div>
   </section>
@@ -158,7 +175,13 @@
   <!-- 我的預約 -->
   <section id="page-mine" class="hidden">
     <div class="card">
-      <h2>查詢我的預約</h2>
+      <h2>我的預約</h2>
+      <p class="muted" style="margin-top:0">這支手機預約過的會自動顯示，不用輸入。</p>
+      <div id="my-remembered"></div>
+    </div>
+    <div class="card">
+      <h2>用其他手機預約的？</h2>
+      <p class="muted" style="margin-top:0">輸入預約時的電話和代碼查詢，查到後也會記在這支手機。</p>
       <label>電話</label>
       <input id="my-phone" type="tel" placeholder="預約時填的電話">
       <label>預約代碼</label>
@@ -219,7 +242,7 @@
 
       <div class="card">
         <h2>服務項目管理</h2>
-        <p class="muted">可自行新增、修改、刪除各分類項目（例如不同燙法）。價格留空 = 不顯示。</p>
+        <p class="muted">可自行新增、修改、刪除各分類項目（例如不同燙法）。價格留空 = 不顯示。用「上移／下移」調整客人頁的顯示順序，按下就自動儲存。</p>
         <div id="ad-services"></div>
         <h3>新增項目</h3>
         <div class="row">
@@ -241,8 +264,10 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let services = [];
+let adminServices = []; // 店家管理服務清單（含排序）
 let selService = null;
 let selTime = null;
+let lastBooking = null; // 剛預約成功的那筆 {phone, code}，供成功畫面直接取消
 const ADMIN_PW_KEY = 'yadengAdminPw';
 const ADMIN_MODE_KEY = 'yadengAdminMode';
 // 管理入口只在專屬網址 /?admin 出現，客人頁面完全看不到店家管理。
@@ -261,6 +286,7 @@ function showTab(name) {
     const btn = $('tab-' + t);
     if (btn) btn.classList.toggle('on', t === name);
   }
+  if (name === 'mine') { renderRememberedBookings(); refreshRememberedBookings(); }
 }
 async function openAdmin() {
   $('tab-admin').classList.remove('hidden');
@@ -365,6 +391,8 @@ async function submitBooking() {
     if (!$('bk-name').value.trim()) throw new Error('請填姓名');
     if (!$('bk-phone').value.trim()) throw new Error('請填電話');
     btn.disabled = true;
+    lastBooking = null;
+    $('bk-success').classList.add('hidden');
     const data = await post('/api/public', {
       action: 'create',
       service_id: selService.id,
@@ -375,10 +403,19 @@ async function submitBooking() {
       nickname: $('bk-nickname').value,
     });
     const b = data.booking;
+    const phone = $('bk-phone').value.trim();
+    lastBooking = { phone, code: b.code };
     $('bk-msg').className = 'msg';
+    $('bk-success-title').textContent = '預約完成！您的預約代碼';
+    $('bk-success-note').textContent = '時間沒問題請按「確認完成」；臨時不能來，可直接取消這筆預約。預約已記在這支手機，之後點「我的預約」直接看。';
+    $('bk-success-actions').classList.remove('hidden');
+    $('bk-confirm-done').disabled = false;
+    $('bk-cancel-current').disabled = false;
     $('bk-success').classList.remove('hidden');
     $('bk-code').textContent = b.code;
     $('bk-detail').textContent = b.date + ' ' + b.start_time + '・' + b.service_name + '（約 ' + fmtDur(b.duration_min) + '）';
+    rememberCustomer();
+    rememberBooking({ ...b, phone, nickname: $('bk-nickname').value.trim(), status: 'booked' });
     selTime = null;
     loadSlots();
   } catch (e) {
@@ -388,14 +425,136 @@ async function submitBooking() {
   }
 }
 
-// ---------- 我的預約 ----------
+function confirmBookingDone() {
+  showToast('預約確認完成 ✓');
+  showTab('mine');
+}
+async function cancelCurrentBooking() {
+  if (!lastBooking) { alert('找不到這筆預約，請到「我的預約」查看'); return; }
+  if (!confirm('確定要取消這筆預約嗎？取消後時段會釋出。')) return;
+  const remembered = loadMyBookings().find((b) => b.code === lastBooking.code) || lastBooking;
+  $('bk-confirm-done').disabled = true;
+  $('bk-cancel-current').disabled = true;
+  try {
+    const data = await post('/api/public', { action: 'cancel', phone: remembered.phone, code: remembered.code });
+    rememberBooking({ ...data.booking, phone: remembered.phone });
+    renderRememberedBookings();
+    $('bk-success-title').textContent = '這筆預約已取消';
+    $('bk-success-note').textContent = '取消完成，時段已釋出。如需改時間，請重新選擇服務與時段預約。';
+    $('bk-success-actions').classList.add('hidden');
+    lastBooking = null;
+    showToast('已取消 ✓');
+    loadSlots();
+  } catch (e) {
+    $('bk-confirm-done').disabled = false;
+    $('bk-cancel-current').disabled = false;
+    alert(e.message);
+  }
+}
+
+// ---------- 我的預約（記在這支手機，免輸入） ----------
 const STATUS_TW = { booked: '待服務', done: '已完成', no_show: '未到', cancelled: '已取消' };
+const MY_BOOKINGS_KEY = 'yadengMyBookings';
+const CUSTOMER_KEY = 'yadengCustomer';
+let manualLookup = null; // 手動查詢到的那筆 {phone, code}
+
+function loadMyBookings() {
+  try {
+    const list = JSON.parse(localStorage.getItem(MY_BOOKINGS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((b) => b && b.phone && b.code) : [];
+  } catch (e) { return []; }
+}
+function saveMyBookings(list) {
+  try { localStorage.setItem(MY_BOOKINGS_KEY, JSON.stringify(list)); } catch (e) {}
+}
+function rememberBooking(b) {
+  if (!b || !b.phone || !b.code) return;
+  let list = loadMyBookings().filter((x) => !(x.phone === b.phone && x.code === b.code));
+  list.push({
+    phone: b.phone, code: b.code, service_name: b.service_name, date: b.date,
+    start_time: b.start_time, duration_min: b.duration_min, name: b.name,
+    nickname: b.nickname || '', status: b.status || 'booked',
+  });
+  // 只留今天以後的，避免越積越多
+  list = list.filter((x) => !x.date || x.date >= todayStr());
+  list.sort((a, b2) => (a.date + a.start_time).localeCompare(b2.date + b2.start_time));
+  saveMyBookings(list);
+}
+function rememberCustomer() {
+  try {
+    localStorage.setItem(CUSTOMER_KEY, JSON.stringify({
+      name: $('bk-name').value.trim(), phone: $('bk-phone').value.trim(),
+      nickname: $('bk-nickname').value.trim(),
+    }));
+  } catch (e) {}
+}
+function prefillCustomer() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CUSTOMER_KEY) || '{}');
+    if (c.name) $('bk-name').value = c.name;
+    if (c.phone) { $('bk-phone').value = c.phone; $('my-phone').value = c.phone; }
+    if (c.nickname) $('bk-nickname').value = c.nickname;
+  } catch (e) {}
+}
+function bookingItemHtml(b, cancelOnclick, extraHtml) {
+  let html = '<div class="item"><div class="t">' + esc(b.service_name) + '</div>' +
+    '<div>' + esc(b.date) + ' ' + esc(b.start_time) + '（約 ' + fmtDur(b.duration_min) + '）</div>' +
+    '<div class="muted">' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') +
+    '・代碼 ' + esc(b.code) + '</div>' +
+    '<div class="status-' + b.status + '">' + (STATUS_TW[b.status] || b.status) + '</div>';
+  if (b.status === 'booked' && cancelOnclick) {
+    html += '<div class="my-booking-actions"><button class="mini danger" onclick="' + cancelOnclick + '">取消這筆預約</button>' +
+      (extraHtml || '') + '</div>';
+  } else if (extraHtml) {
+    html += '<div class="my-booking-actions">' + extraHtml + '</div>';
+  }
+  return html + '</div>';
+}
+function renderRememberedBookings() {
+  const list = loadMyBookings().filter((b) => !b.date || b.date >= todayStr());
+  saveMyBookings(list);
+  $('my-remembered').innerHTML = list.length
+    ? list.map((b, i) => bookingItemHtml(b, 'cancelRememberedBooking(' + i + ')',
+        '<button class="mini" onclick="forgetRememberedBooking(' + i + ')">移除記錄</button>')).join('')
+    : '<p class="muted">這支手機還沒有預約記錄。預約完成後會自動記在這裡。</p>';
+}
+async function refreshRememberedBookings() {
+  // 背景跟店家確認最新狀態（例如店家已取消），失敗就保留本機記錄
+  const list = loadMyBookings();
+  let changed = false;
+  for (const b of list) {
+    try {
+      const data = await post('/api/public', { action: 'lookup', phone: b.phone, code: b.code });
+      Object.assign(b, data.booking, { phone: b.phone });
+      changed = true;
+    } catch (e) { /* 離線或查不到時不動本機記錄 */ }
+  }
+  if (changed) { saveMyBookings(list); renderRememberedBookings(); }
+}
+async function cancelRememberedBooking(i) {
+  const b = loadMyBookings()[i];
+  if (!b || !confirm('確定要取消這筆預約嗎？')) return;
+  try {
+    const data = await post('/api/public', { action: 'cancel', phone: b.phone, code: b.code });
+    rememberBooking({ ...data.booking, phone: b.phone });
+    renderRememberedBookings();
+    showToast('已取消 ✓');
+  } catch (e) { alert(e.message); }
+}
+function forgetRememberedBooking(i) {
+  const list = loadMyBookings();
+  list.splice(i, 1);
+  saveMyBookings(list);
+  renderRememberedBookings();
+}
 async function lookupBooking() {
   try {
-    const data = await post('/api/public', {
-      action: 'lookup', phone: $('my-phone').value, code: $('my-code').value,
-    });
+    const phone = $('my-phone').value.trim(), code = $('my-code').value.trim().toUpperCase();
+    const data = await post('/api/public', { action: 'lookup', phone, code });
     $('my-msg').className = 'msg';
+    manualLookup = { phone, code };
+    rememberBooking({ ...data.booking, phone });
+    renderRememberedBookings();
     renderMyBooking(data.booking);
   } catch (e) {
     msg('my-msg', e.message);
@@ -403,23 +562,16 @@ async function lookupBooking() {
   }
 }
 function renderMyBooking(b) {
-  let html = '<div class="item"><div class="t">' + esc(b.service_name) + '</div>' +
-    '<div>' + esc(b.date) + ' ' + esc(b.start_time) + '（約 ' + fmtDur(b.duration_min) + '）</div>' +
-    '<div class="muted">' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') +
-    '・代碼 ' + esc(b.code) + '</div>' +
-    '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>';
-  if (b.status === 'booked') {
-    html += '<button class="mini danger" style="margin-top:10px" onclick="cancelMyBooking()">取消這筆預約</button>';
-  }
-  html += '</div>';
-  $('my-result').innerHTML = html;
+  $('my-result').innerHTML = bookingItemHtml(b, 'cancelMyBooking()');
 }
 async function cancelMyBooking() {
-  if (!confirm('確定要取消這筆預約嗎？')) return;
+  if (!manualLookup || !confirm('確定要取消這筆預約嗎？')) return;
   try {
     const data = await post('/api/public', {
-      action: 'cancel', phone: $('my-phone').value, code: $('my-code').value,
+      action: 'cancel', phone: manualLookup.phone, code: manualLookup.code,
     });
+    rememberBooking({ ...data.booking, phone: manualLookup.phone });
+    renderRememberedBookings();
     renderMyBooking(data.booking);
     msg('my-msg', '預約已取消', true);
   } catch (e) { msg('my-msg', e.message); }
@@ -504,7 +656,7 @@ async function loadAdminDay() {
       ' <span class="muted">約 ' + fmtDur(b.duration_min) + '</span></div>' +
       '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
       '<div class="status-' + b.status + '">' + STATUS_TW[b.status] + '</div>' +
-      '<div class="row" style="margin-top:8px">' +
+      '<div class="status-btns">' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'done\')">完成</button>' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'no_show\')">未到</button>' +
       '<button class="mini danger" onclick="setStatus(\'' + b.id + '\',\'cancelled\')">取消</button>' +
@@ -574,19 +726,54 @@ async function manualBooking() {
 async function loadAdminServices() {
   try {
     const data = await post('/api/admin', { action: 'services' }, true);
-    $('ad-services').innerHTML = data.services.map((s) =>
-      '<div class="item">' +
-      '<div class="row"><div><label>分類</label><input id="cat-' + s.id + '" value="' + esc(s.category) + '"></div>' +
-      '<div><label>項目名稱</label><input id="name-' + s.id + '" value="' + esc(s.name) + '"></div></div>' +
-      '<div class="row"><div><label>時間（分鐘）</label><input id="dur-' + s.id + '" type="number" min="5" step="5" value="' + s.duration_min + '"></div>' +
-      '<div><label>價格（選填）</label><input id="price-' + s.id + '" type="number" min="0" value="' + (s.price ?? '') + '" placeholder="留空不顯示"></div></div>' +
-      '<div class="row" style="margin-top:10px">' +
-      '<button class="mini" onclick="saveService(\'' + s.id + '\')">儲存修改</button>' +
-      '<button class="mini danger" onclick="deleteService(\'' + s.id + '\',\'' + esc(s.name) + '\')">刪除項目</button>' +
-      '</div></div>'
-    ).join('');
+    adminServices = data.services;
+    renderAdminServices();
   } catch (e) {
     $('ad-services').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+function renderAdminServices() {
+  $('ad-services').innerHTML = adminServices.map((s, i) =>
+    '<div class="item">' +
+    '<div class="sort-row"><span class="sort-pos">第 ' + (i + 1) + ' 個</span>' +
+    '<button class="mini" onclick="moveService(' + i + ',-1)"' + (i === 0 ? ' disabled' : '') + '>↑ 上移</button>' +
+    '<button class="mini" onclick="moveService(' + i + ',1)"' + (i === adminServices.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>' +
+    '<div class="row"><div><label>分類</label><input id="cat-' + s.id + '" value="' + esc(s.category) + '"></div>' +
+    '<div><label>項目名稱</label><input id="name-' + s.id + '" value="' + esc(s.name) + '"></div></div>' +
+    '<div class="row"><div><label>時間（分鐘）</label><input id="dur-' + s.id + '" type="number" min="5" step="5" value="' + s.duration_min + '"></div>' +
+    '<div><label>價格（選填）</label><input id="price-' + s.id + '" type="number" min="0" value="' + (s.price ?? '') + '" placeholder="留空不顯示"></div></div>' +
+    '<div class="row" style="margin-top:10px">' +
+    '<button class="mini" onclick="saveService(\'' + s.id + '\')">儲存修改</button>' +
+    '<button class="mini danger" onclick="deleteService(\'' + s.id + '\',\'' + esc(s.name) + '\')">刪除項目</button>' +
+    '</div></div>'
+  ).join('');
+}
+// 移動前先把畫面上未儲存的輸入收回來，重新排列時才不會消失
+function syncAdminServiceInputs() {
+  for (const s of adminServices) {
+    if (!$('cat-' + s.id)) continue;
+    s.category = $('cat-' + s.id).value;
+    s.name = $('name-' + s.id).value;
+    s.duration_min = $('dur-' + s.id).value;
+    s.price = $('price-' + s.id).value;
+  }
+}
+async function moveService(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= adminServices.length) return;
+  syncAdminServiceInputs();
+  const tmp = adminServices[i];
+  adminServices[i] = adminServices[j];
+  adminServices[j] = tmp;
+  adminServices.forEach((s, k) => { s.sort = k + 1; });
+  renderAdminServices();
+  try {
+    await post('/api/admin', { action: 'reorderServices', order: adminServices.map((s) => s.id) }, true);
+    showToast('已儲存 ✓');
+    loadServices(); // 客人頁同步新順序
+  } catch (e) {
+    alert('排序儲存失敗：' + e.message);
+    loadAdminServices();
   }
 }
 async function saveService(id) {
@@ -597,6 +784,7 @@ async function saveService(id) {
       name: $('name-' + id).value,
       duration_min: $('dur-' + id).value,
       price: $('price-' + id).value,
+      sort: (adminServices.find((s) => s.id === id) || {}).sort,
     }, true);
     msg('sv-msg', '已儲存', true);
     showToast('已儲存 ✓');
@@ -612,6 +800,7 @@ async function addService() {
       name: $('sv-name').value,
       duration_min: $('sv-duration').value,
       price: $('sv-price').value,
+      sort: adminServices.reduce((m, s) => Math.max(m, Number(s.sort) || 0), 0) + 1,
     }, true);
     msg('sv-msg', '已新增項目', true);
     showToast('已儲存 ✓');
@@ -634,6 +823,8 @@ async function deleteService(id, name) {
 $('bk-date').min = todayStr();
 $('bk-date').value = todayStr();
 $('bk-date').addEventListener('change', loadSlots);
+prefillCustomer();
+for (const id of ['bk-name', 'bk-phone', 'bk-nickname']) $(id).addEventListener('change', rememberCustomer);
 loadServices().then(loadSlots);
 openAdmin(); // admin.html 一打開就進店家管理（有記住密碼會自動登入）
 </script>
