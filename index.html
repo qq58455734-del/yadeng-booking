@@ -136,10 +136,25 @@ if (new URLSearchParams(location.search).has('admin')) {
   .sort-pos { color: #e8c87a; font-weight: bold; white-space: nowrap; }
   .sort-row .mini { width: 100%; padding-left: 4px; padding-right: 4px; }
   .mini:disabled { opacity: .3; cursor: not-allowed; }
+  /* 新預約通知鈴鐺（只有店家登入後才顯示） */
+  .bell-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); right: 14px; z-index: 9000; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #e8c87a; background: #123a2f; color: #e8c87a; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .bell-badge { position: absolute; top: -5px; right: -5px; min-width: 23px; height: 23px; padding: 0 6px; border-radius: 999px; background: #d93636; color: #fff; font-size: 13px; font-weight: bold; line-height: 1; display: flex; align-items: center; justify-content: center; border: 2px solid #0b2e25; }
+  .bell-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); right: 14px; z-index: 9000; width: min(370px, calc(100vw - 28px)); max-height: min(72vh, 580px); overflow-y: auto; background: #123a2f; border: 1px solid #e8c87a; border-radius: 16px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .bell-head h2 { margin: 0; }
+  .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
 </style>
 </head>
 <body>
 <div class="toast" id="toast">已儲存 ✓</div>
+<button id="bell-btn" class="bell-btn hidden" onclick="toggleBellPanel(event)" aria-label="新預約通知">
+  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+  <span id="bell-badge" class="bell-badge hidden"></span>
+</button>
+<div id="bell-panel" class="bell-panel hidden" onclick="event.stopPropagation()">
+  <div class="bell-head"><h2>新預約</h2><button class="mini" onclick="closeBellPanel()">關閉</button></div>
+  <div id="bell-list"></div>
+</div>
 <div class="wrap">
   <header>
     <img src="/icon.png" alt="雅登髮型工作室">
@@ -607,6 +622,130 @@ async function cancelMyBooking() {
   } catch (e) { msg('my-msg', e.message); }
 }
 
+// ---------- 新預約通知鈴鐺（店家登入後每 60 秒查一次今天起的待服務預約） ----------
+// lastSeen 記「已看過的最新預約建立時間」，seenIds 記已看過的預約 id，
+// 兩者一起用：同時間建立、或時間字串精度不同時，也不會重複跳徽章或漏掉。
+const BELL_LAST_SEEN_KEY = 'yadengAdminBellLastSeen';
+const BELL_SEEN_IDS_KEY = 'yadengAdminBellSeenIds';
+let bellTimer = null;
+let bellPolling = false;
+let bellFirstPoll = true;
+let bellNewBookings = [];   // 尚未點開看的新預約（徽章數字）
+let bellPanelBookings = []; // 鈴鐺清單目前顯示的預約（點開後徽章歸零，清單保留）
+
+function bellSeenIds() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BELL_SEEN_IDS_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+function markBellSeen(bookings) {
+  if (!bookings || !bookings.length) return;
+  const ids = bellSeenIds();
+  let lastSeen = localStorage.getItem(BELL_LAST_SEEN_KEY) || '';
+  for (const b of bookings) {
+    if (b.id && !ids.includes(b.id)) ids.push(b.id);
+    if (b.created_at && String(b.created_at) > lastSeen) lastSeen = String(b.created_at);
+  }
+  try {
+    localStorage.setItem(BELL_SEEN_IDS_KEY, JSON.stringify(ids.slice(-500)));
+    if (lastSeen) localStorage.setItem(BELL_LAST_SEEN_KEY, lastSeen);
+  } catch (e) {}
+}
+function isBellNew(b, seenIds, lastSeen) {
+  if (b.id && seenIds.includes(b.id)) return false;
+  if (!lastSeen) return true; // 這台裝置第一次用鈴鐺：現有待服務預約都算還沒看過
+  if (!b.created_at) return true;
+  return String(b.created_at) >= lastSeen;
+}
+function updateBellBadge() {
+  $('bell-btn').classList.toggle('hidden', !adminLoggedIn);
+  const badge = $('bell-badge');
+  badge.textContent = bellNewBookings.length > 99 ? '99+' : String(bellNewBookings.length);
+  badge.classList.toggle('hidden', bellNewBookings.length === 0);
+}
+function renderBellList() {
+  $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b) =>
+    '<button class="item bell-item" onclick="goBellBooking(\'' + esc(b.date) + '\')">' +
+    '<div class="t">' + esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
+    '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
+    '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約</div></button>'
+  ).join('') : '<p class="muted" style="margin:0">目前沒有新預約。</p>';
+}
+function toggleBellPanel(event) {
+  if (event) event.stopPropagation();
+  const panel = $('bell-panel');
+  if (!panel.classList.contains('hidden')) { closeBellPanel(); return; }
+  // 點開 = 看過了：清單先留著看，徽章歸零並記住已看
+  bellPanelBookings = bellNewBookings.slice();
+  markBellSeen(bellNewBookings);
+  bellNewBookings = [];
+  updateBellBadge();
+  renderBellList();
+  panel.classList.remove('hidden');
+}
+function closeBellPanel() {
+  $('bell-panel').classList.add('hidden');
+  bellPanelBookings = [];
+}
+function goBellBooking(date) {
+  closeBellPanel();
+  IS_ADMIN_MODE = true;
+  $('tab-admin').classList.remove('hidden');
+  showTab('admin');
+  $('ad-date').value = date;
+  loadAdminDay();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+async function pollBellBookings() {
+  if (!adminLoggedIn || !adminPw || bellPolling) return;
+  bellPolling = true;
+  try {
+    const data = await post('/api/admin', { action: 'upcoming' }, true);
+    const seenIds = bellSeenIds();
+    const lastSeen = localStorage.getItem(BELL_LAST_SEEN_KEY) || '';
+    const fresh = (data.bookings || [])
+      .filter((b) => isBellNew(b, seenIds, lastSeen))
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const known = new Set(bellNewBookings.concat(bellPanelBookings).map((b) => b.id));
+    const discovered = fresh.filter((b) => !known.has(b.id));
+    if (!$('bell-panel').classList.contains('hidden')) {
+      // 清單開著時來的新預約直接併入清單，算已看到，徽章維持 0
+      const shown = new Set(bellPanelBookings.map((b) => b.id));
+      bellPanelBookings = fresh.filter((b) => !shown.has(b.id)).concat(bellPanelBookings);
+      bellNewBookings = [];
+      markBellSeen(fresh);
+      renderBellList();
+    } else {
+      bellNewBookings = fresh;
+      if (!bellFirstPoll && discovered.length) showToast('有新預約 ' + discovered.length + ' 筆');
+    }
+    bellFirstPoll = false;
+    updateBellBadge();
+  } catch (e) {
+    // 離線或暫時失敗：保留原徽章，60 秒後再查
+  } finally {
+    bellPolling = false;
+  }
+}
+function startBellPolling() {
+  bellFirstPoll = true; // 登入當下查到的積壓預約只顯示徽章，不跳提示
+  updateBellBadge();
+  pollBellBookings();
+  clearInterval(bellTimer);
+  bellTimer = setInterval(pollBellBookings, 60000);
+}
+function stopBellPolling() {
+  clearInterval(bellTimer);
+  bellTimer = null;
+  closeBellPanel();
+  $('bell-btn').classList.add('hidden');
+}
+// 手機切回前景時立刻補查，不用等滿 60 秒
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) pollBellBookings();
+});
+
 // ---------- 店家管理 ----------
 function showAdminMain() {
   adminLoggedIn = true;
@@ -616,6 +755,7 @@ function showAdminMain() {
   $('admin-login').classList.add('hidden');
   $('admin-main').classList.remove('hidden');
   loadAdminAll();
+  startBellPolling();
 }
 async function tryAutoAdminLogin(showError) {
   if (!adminPw) return false;
@@ -628,6 +768,7 @@ async function tryAutoAdminLogin(showError) {
   } catch (e) {
     adminPw = '';
     adminLoggedIn = false;
+    stopBellPolling();
     localStorage.removeItem(ADMIN_PW_KEY);
     sessionStorage.removeItem('adminPw');
     // 密碼失效（或被鎖定）就取消這台裝置的管理模式記錄；
@@ -660,6 +801,7 @@ async function adminLogin() {
 function adminLogout() {
   adminPw = '';
   adminLoggedIn = false;
+  stopBellPolling();
   localStorage.removeItem(ADMIN_PW_KEY);
   localStorage.removeItem(ADMIN_MODE_KEY);
   sessionStorage.removeItem('adminPw');
@@ -751,6 +893,7 @@ async function manualBooking() {
       nickname: $('mb-nickname').value,
     }, true);
     msg('mb-msg', '已新增，代碼 ' + data.booking.code, true);
+    markBellSeen([data.booking]);
     showToast('已儲存 ✓');
     $('ad-date').value = $('mb-date').value;
     loadAdminDay();
