@@ -1,6 +1,6 @@
 // 客人端 API：服務清單、可約時段、建立預約、查詢/取消預約
 const {
-  sb, toMin, toTime, overlaps, isSunday, validDate, makeCode, checkSlot, sendError,
+  sb, toMin, toTime, overlaps, isSunday, validDate, insertBooking, normalizeCode, checkSlot, sendError, isPastSlot,
   OPEN_MIN, CLOSE_MIN,
 } = require('./_lib');
 
@@ -39,7 +39,8 @@ module.exports = async (req, res) => {
         const slots = [];
         for (let t = OPEN_MIN; t + duration <= CLOSE_MIN; t += 30) {
           const taken = busy.some((b) => overlaps(t, duration, b.start, b.dur));
-          slots.push({ time: toTime(t), available: !taken });
+          const past = isPastSlot(date, t);
+          slots.push({ time: toTime(t), available: !taken && !past, past });
         }
         return res.status(200).json({ closed: false, slots });
       }
@@ -62,31 +63,19 @@ module.exports = async (req, res) => {
         const problem = await checkSlot(date, startMin, svc.duration_min);
         if (problem) return res.status(409).json({ error: problem });
 
-        // 預約代碼唯一，衝突就重試
-        let booking = null;
-        for (let i = 0; i < 5 && !booking; i++) {
-          try {
-            const inserted = await sb('bookings', {
-              method: 'POST',
-              body: {
-                code: makeCode(),
-                service_id: svc.id,
-                service_name: svc.name,
-                category: svc.category,
-                date,
-                start_time: toTime(startMin),
-                duration_min: svc.duration_min,
-                name: String(name).trim(),
-                phone: String(phone).trim(),
-                nickname: nickname ? String(nickname).trim() : null,
-                status: 'booked',
-              },
-            });
-            booking = inserted[0];
-          } catch (e) {
-            if (i === 4) throw e;
-          }
-        }
+        // 代碼是日期-當日序號（例 1226-01），撞號自動重編
+        const booking = await insertBooking({
+          service_id: svc.id,
+          service_name: svc.name,
+          category: svc.category,
+          date,
+          start_time: toTime(startMin),
+          duration_min: svc.duration_min,
+          name: String(name).trim(),
+          phone: String(phone).trim(),
+          nickname: nickname ? String(nickname).trim() : null,
+          status: 'booked',
+        });
         return res.status(200).json({
           booking: {
             code: booking.code,
@@ -104,7 +93,7 @@ module.exports = async (req, res) => {
         if (!phone || !code) return res.status(400).json({ error: '請填電話與預約代碼' });
         const rows = await sb(
           `bookings?phone=eq.${encodeURIComponent(String(phone).trim())}` +
-          `&code=eq.${encodeURIComponent(String(code).trim().toUpperCase())}` +
+          `&code=eq.${encodeURIComponent(normalizeCode(code))}` +
           `&select=id,code,service_name,date,start_time,duration_min,name,nickname,status`
         );
         if (!rows.length) return res.status(404).json({ error: '找不到這筆預約，請確認電話與代碼' });

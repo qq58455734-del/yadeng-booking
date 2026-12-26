@@ -1,6 +1,6 @@
 // 店家管理 API：需帶 x-admin-password（ADMIN_PASSWORD 或 ADMIN_PASSWORD_2）
 const {
-  sb, isAdmin, requireAdmin, toMin, toTime, validDate, todayTaipei, makeCode, checkSlot, sendError,
+  sb, isAdmin, requireAdmin, toMin, toTime, validDate, todayTaipei, insertBooking, checkSlot, sendError,
 } = require('./_lib');
 
 
@@ -98,25 +98,21 @@ module.exports = async (req, res) => {
       if (!rows.length) return res.status(400).json({ error: '找不到這個服務項目' });
       const svc = rows[0];
       const startMin = toMin(time);
-      const problem = await checkSlot(date, startMin, svc.duration_min);
+      const problem = await checkSlot(date, startMin, svc.duration_min, null, { allowPast: true });
       if (problem) return res.status(409).json({ error: problem });
-      const inserted = await sb('bookings', {
-        method: 'POST',
-        body: {
-          code: makeCode(),
-          service_id: svc.id,
-          service_name: svc.name,
-          category: svc.category,
-          date,
-          start_time: toTime(startMin),
-          duration_min: svc.duration_min,
-          name: String(name).trim(),
-          phone: String(phone).trim(),
-          nickname: nickname ? String(nickname).trim() : null,
-          status: 'booked',
-        },
+      const booking = await insertBooking({
+        service_id: svc.id,
+        service_name: svc.name,
+        category: svc.category,
+        date,
+        start_time: toTime(startMin),
+        duration_min: svc.duration_min,
+        name: String(name).trim(),
+        phone: String(phone).trim(),
+        nickname: nickname ? String(nickname).trim() : null,
+        status: 'booked',
       });
-      return res.status(200).json({ booking: inserted[0] });
+      return res.status(200).json({ booking });
     }
 
     if (action === 'addBlock') {
