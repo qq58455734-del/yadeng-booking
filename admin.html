@@ -131,6 +131,8 @@
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
+  .bell-cancel-tag { display: inline-block; background: #666; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
+  .bell-item.cancelled { opacity: .6; }
   /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
   .day-booking { padding: 10px 12px; margin-bottom: 8px; }
   .day-booking.dim { opacity: .55; }
@@ -251,6 +253,17 @@
         <input id="bl-reason" placeholder="例如：進修、休假">
         <button class="big-btn" onclick="addBlock()">新增店休 / 擋時段</button>
         <div class="msg" id="bl-msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>匯出預約紀錄（Excel）</h2>
+        <p class="muted">把預約紀錄下載成 Excel 可開的檔案存檔。日期都留空 = 匯出全部；只填一邊也可以。</p>
+        <div class="row">
+          <div><label>起始日期（選填）</label><input type="date" id="ex-from"></div>
+          <div><label>結束日期（選填）</label><input type="date" id="ex-to"></div>
+        </div>
+        <button class="big-btn" id="ex-btn" onclick="exportBookings()">匯出 Excel</button>
+        <div class="msg" id="ex-msg"></div>
       </div>
 
       <div class="card">
@@ -618,7 +631,7 @@ async function cancelMyBooking() {
   } catch (e) { msg('my-msg', e.message); }
 }
 
-// ---------- 新預約通知鈴鐺（店家登入後每 60 秒查一次今天起的待服務預約） ----------
+// ---------- 預約通知鈴鐺（店家登入後每 60 秒查一次：今天起待服務＋最近取消） ----------
 // lastSeen 記「已看過的最新預約建立時間」，seenIds 記已看過的預約 id，
 // 兩者一起用：同時間建立、或時間字串精度不同時，也不會重複跳徽章或漏掉。
 const BELL_LAST_SEEN_KEY = 'yadengAdminBellLastSeen';
@@ -639,10 +652,15 @@ function bellSeenIds() {
 }
 function markBellSeen(bookings) {
   if (!bookings || !bookings.length) return;
-  const ids = bellSeenIds();
+  let ids = bellSeenIds();
   let lastSeen = localStorage.getItem(BELL_LAST_SEEN_KEY) || '';
   for (const b of bookings) {
-    if (b.id && !ids.includes(b.id)) ids.push(b.id);
+    if (b.id) {
+      // 記「id:狀態」：看過待服務之後被取消，狀態不同，取消要再跳一次通知。
+      // 同一筆只留最新狀態（舊版只記 id，視為看過待服務）。
+      ids = ids.filter((x) => x !== b.id && !String(x).startsWith(b.id + ':'));
+      ids.push(b.id + ':' + (b.status || 'booked'));
+    }
     if (b.created_at && String(b.created_at) > lastSeen) lastSeen = String(b.created_at);
   }
   try {
@@ -683,6 +701,7 @@ function markBellHistoryRead() {
 function clearBellHistory() {
   if (!bellHistory().length && !bellPanelBookings.length) { showToast('目前沒有通知記錄'); return; }
   if (!confirm('確定要清除全部通知記錄嗎？預約本身不會被取消。')) return;
+  markBellSeen(bellPanelBookings); // 清除前記為已看，避免下一分鐘又跳回來
   try { localStorage.removeItem(BELL_HISTORY_KEY); localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
   bellPanelBookings = [];
   bellNewBookings = [];
@@ -691,8 +710,16 @@ function clearBellHistory() {
   showToast('通知記錄已清除 ✓');
 }
 function isBellNew(b, seenIds, lastSeen) {
-  if (b.id && seenIds.includes(b.id)) return false;
-  if (!lastSeen) return true; // 這台裝置第一次用鈴鐺：現有待服務預約都算還沒看過
+  if (b.id) {
+    const seenFor = seenIds.filter((x) => x === b.id || String(x).startsWith(b.id + ':'));
+    if (seenFor.length) {
+      const latest = String(seenFor[seenFor.length - 1]);
+      const seenStatus = latest.includes(':') ? latest.split(':').pop() : 'booked';
+      // 狀態沒變 = 看過了；待服務→已取消（或取消後恢復）= 新通知，不受建立時間限制
+      return seenStatus !== (b.status || 'booked');
+    }
+  }
+  if (!lastSeen) return true; // 這台裝置第一次用鈴鐺：現有預約都算還沒看過
   if (!b.created_at) return true;
   return String(b.created_at) >= lastSeen;
 }
@@ -704,8 +731,10 @@ function updateBellBadge() {
 }
 function renderBellList() {
   $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b) =>
-    '<button class="item bell-item" onclick="goBellBooking(\'' + esc(b.date) + '\')">' +
-    '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') + esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
+    '<button class="item bell-item' + (b.status === 'cancelled' ? ' cancelled' : '') + '" onclick="goBellBooking(\'' + esc(b.date) + '\')">' +
+    '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') +
+    (b.status === 'cancelled' ? '<span class="bell-cancel-tag">已取消</span>' : (b.status && b.status !== 'booked' ? '<span class="bell-cancel-tag">' + esc(STATUS_TW[b.status] || b.status) + '</span>' : '')) +
+    esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
     '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
     '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約</div></button>'
   ).join('') : '<p class="muted" style="margin:0">目前沒有通知記錄。</p>';
@@ -743,7 +772,7 @@ async function pollBellBookings() {
   try {
     const data = await post('/api/admin', { action: 'upcoming' }, true);
     if (!localStorage.getItem(BELL_HISTORY_INIT_KEY)) {
-      // 升級後第一次：把現有待服務預約補進通知歷史，之前看過消失的也找得回來
+      // 升級後第一次：把現有預約（含最近取消）補進通知歷史，之前看過消失的也找得回來
       addBellHistory(data.bookings || [], false);
       try { localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
     }
@@ -752,19 +781,29 @@ async function pollBellBookings() {
     const fresh = (data.bookings || [])
       .filter((b) => isBellNew(b, seenIds, lastSeen))
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    const known = new Set(bellNewBookings.concat(bellPanelBookings).map((b) => b.id));
-    const discovered = fresh.filter((b) => !known.has(b.id));
+    // 已在歷史裡但狀態變了（例：待服務→已取消）：同步歷史標籤
+    const historyById = new Map(bellHistory().map((b) => [b.id, b]));
+    const changed = (data.bookings || []).filter((b) =>
+      historyById.has(b.id) && historyById.get(b.id).status !== b.status);
+    const alreadyBadged = new Set(bellNewBookings.map((b) => b.id + ':' + (b.status || 'booked')));
+    const discovered = fresh.filter((b) => !alreadyBadged.has(b.id + ':' + (b.status || 'booked')));
     if (!$('bell-panel').classList.contains('hidden')) {
-      // 清單開著時來的新預約直接併入通知歷史，算已看到，徽章維持 0
-      addBellHistory(fresh, false);
+      // 清單開著時來的新預約/取消直接併入通知歷史，算已看到，徽章維持 0
+      addBellHistory(changed.concat(fresh), false);
       bellNewBookings = [];
-      markBellSeen(fresh);
+      markBellSeen(changed.concat(fresh));
       renderBellList();
       markBellHistoryRead();
     } else {
       bellNewBookings = fresh;
+      if (changed.length) addBellHistory(changed, false);
       if (fresh.length) addBellHistory(fresh, true); // 先存進歷史，關掉頁面也不會不見
-      if (!bellFirstPoll && discovered.length) showToast('有新預約 ' + discovered.length + ' 筆');
+      if (!bellFirstPoll && discovered.length) {
+        const cancelledCount = discovered.filter((b) => b.status === 'cancelled').length;
+        const newCount = discovered.length - cancelledCount;
+        showToast([newCount ? '有新預約 ' + newCount + ' 筆' : '',
+          cancelledCount ? '有預約取消 ' + cancelledCount + ' 筆' : ''].filter(Boolean).join('、'));
+      }
     }
     bellFirstPoll = false;
     updateBellBadge();
@@ -899,9 +938,63 @@ async function loadAdminDay() {
     $('ad-bookings').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
+// ---------- 匯出預約紀錄（CSV，Excel 直接開） ----------
+function csvCell(v) {
+  const t = String(v ?? '');
+  return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+async function exportBookings() {
+  const from = $('ex-from').value || null;
+  const to = $('ex-to').value || null;
+  if (from && to && from > to) { msg('ex-msg', '起始日期不能晚於結束日期'); return; }
+  const btn = $('ex-btn');
+  btn.disabled = true;
+  msg('ex-msg', '匯出中…', true);
+  try {
+    const data = await post('/api/admin', { action: 'export', from, to }, true);
+    const list = data.bookings || [];
+    if (!list.length) { msg('ex-msg', '這段期間沒有預約紀錄'); return; }
+    const head = ['日期', '時間', '服務', '姓名', '暱稱', '電話', '代碼', '狀態'];
+    const lines = [head.join(',')];
+    for (const b of list) {
+      lines.push([
+        csvCell(b.date),
+        csvCell(b.start_time),
+        csvCell(b.service_name),
+        csvCell(b.name),
+        csvCell(b.nickname),
+        // 電話開頭的 0、代碼像日期（1226-01），用 ="..." 讓 Excel 當文字，不被改掉
+        '="' + String(b.phone ?? '').replace(/"/g, '""') + '"',
+        '="' + String(b.code ?? '').replace(/"/g, '""') + '"',
+        csvCell(STATUS_TW[b.status] || b.status),
+      ].join(','));
+    }
+    // 開頭加 BOM，Excel 開中文才不會亂碼
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const range = from || to ? (from || '最早') + '_' + (to || '最新') : '全部';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '雅登預約紀錄_' + range + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    msg('ex-msg', '已匯出 ' + list.length + ' 筆', true);
+    showToast('已匯出 ' + list.length + ' 筆 ✓');
+  } catch (e) {
+    msg('ex-msg', e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
 async function setStatus(id, status) {
   try {
     await post('/api/admin', { action: 'setStatus', id, status }, true);
+    // 自己改的狀態不跳自己的鈴鐺（另一位管理員仍會收到）；歷史裡有這筆就同步標籤
+    markBellSeen([{ id, status }]);
+    if (bellHistory().some((b) => b.id === id)) addBellHistory([{ id, status }], false);
+    bellNewBookings = bellNewBookings.filter((b) => b.id !== id);
+    updateBellBadge();
     showToast('已儲存 ✓');
     loadAdminDay();
   } catch (e) { alert(e.message); }
