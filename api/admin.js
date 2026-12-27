@@ -74,6 +74,53 @@ module.exports = async (req, res) => {
       const bookings = await sb(
         `bookings?date=gte.${today}&status=eq.booked&order=date.asc,start_time.asc&limit=100&select=*`
       );
+      // 鈴鐺通知也要看得到取消：客人預約後很快取消時，另一位管理員若只查待服務
+      // 就永遠看不到那筆。bookings 沒有 updated_at（取消時間），用兩個條件近似
+      // 「最近取消」：近 7 天建立的，或預約日期在近 7 天內／未來的已取消預約。
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+      const weekAgo = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 24 * 60 * 60 * 1000)
+        .toISOString().slice(0, 10);
+      const cancelledRecent = await sb(
+        `bookings?status=eq.cancelled&created_at=gte.${encodeURIComponent(since)}&order=created_at.desc&limit=100&select=*`
+      );
+      const cancelledByDate = await sb(
+        `bookings?status=eq.cancelled&date=gte.${weekAgo}&order=date.asc,start_time.asc&limit=100&select=*`
+      );
+      const byId = new Map(bookings.map((b) => [b.id, b]));
+      for (const b of cancelledRecent.concat(cancelledByDate)) {
+        if (!byId.has(b.id)) byId.set(b.id, b);
+      }
+      return res.status(200).json({ bookings: Array.from(byId.values()) });
+    }
+
+    if (action === 'export') {
+      // 匯出預約紀錄（給 Excel 存檔）：from/to 都可留空，留空 = 全部；
+      // 只填一邊也可以（從某日起 / 到某日止）。分頁抓，避免超過 Supabase 預設 1000 筆被截斷。
+      const from = body.from || null;
+      const to = body.to || null;
+      if ((from && !validDate(from)) || (to && !validDate(to))) {
+        return res.status(400).json({ error: '日期格式錯誤' });
+      }
+      if (from && to && from > to) {
+        return res.status(400).json({ error: '起始日期不能晚於結束日期' });
+      }
+      const filters = [];
+      if (from) filters.push(`date=gte.${from}`);
+      if (to) filters.push(`date=lte.${to}`);
+      const cols = 'date,start_time,service_name,name,nickname,phone,code,status';
+      const bookings = [];
+      const PAGE = 1000;
+      for (let offset = 0; offset < 20000; offset += PAGE) {
+        const q = filters.concat([
+          'order=date.asc,start_time.asc',
+          `limit=${PAGE}`,
+          `offset=${offset}`,
+          `select=${cols}`,
+        ]).join('&');
+        const rows = await sb(`bookings?${q}`);
+        bookings.push(...rows);
+        if (rows.length < PAGE) break;
+      }
       return res.status(200).json({ bookings });
     }
 
