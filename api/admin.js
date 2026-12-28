@@ -90,7 +90,47 @@ module.exports = async (req, res) => {
       for (const b of cancelledRecent.concat(cancelledByDate)) {
         if (!byId.has(b.id)) byId.set(b.id, b);
       }
-      return res.status(200).json({ bookings: Array.from(byId.values()) });
+      // 共用刪除：任一位管理員刪掉的通知記錄，另一位也要跟著消失。
+      // 表還沒建（SQL 未跑）時不擋鈴鐺，先回空清單，刪除功能等建表後生效。
+      let dismissed = [];
+      try {
+        dismissed = await sb(
+          'bell_dismissed?order=dismissed_at.desc&limit=500&select=booking_id,status'
+        );
+      } catch (e) { dismissed = []; }
+      return res.status(200).json({ bookings: Array.from(byId.values()), dismissed });
+    }
+
+    if (action === 'bellDismissed') {
+      const dismissed = await sb(
+        'bell_dismissed?order=dismissed_at.desc&limit=500&select=booking_id,status'
+      );
+      return res.status(200).json({ dismissed });
+    }
+
+    if (action === 'bellDismiss') {
+      // 單筆或全部清除都走這裡：items = [{ id, status }, ...]
+      // key 含狀態：刪掉「待服務」通知後客人取消，取消通知要重新跳出來。
+      const items = Array.isArray(body.items) ? body.items : [];
+      const seen = new Set();
+      const rows = [];
+      for (const it of items.slice(0, 200)) {
+        const id = it && typeof it.id === 'string' ? it.id.trim() : '';
+        const status = it && typeof it.status === 'string' ? it.status : 'booked';
+        if (!id || id.length > 100) continue;
+        if (!['booked', 'done', 'no_show', 'cancelled'].includes(status)) continue;
+        const k = id + ':' + status;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        rows.push({ booking_id: id, status });
+      }
+      if (!rows.length) return res.status(400).json({ error: '沒有要刪除的通知記錄' });
+      await sb('bell_dismissed?on_conflict=booking_id,status', {
+        method: 'POST',
+        prefer: 'resolution=ignore-duplicates,return=minimal',
+        body: rows,
+      });
+      return res.status(200).json({ ok: true, dismissed: rows });
     }
 
     if (action === 'export') {
