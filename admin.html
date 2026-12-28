@@ -244,6 +244,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
 <nav id="drawer" class="drawer" aria-label="店家選單" onclick="event.stopPropagation()">
   <div class="drawer-head">雅登髮型工作室</div>
   <button class="drawer-item on" onclick="drawerGo('admin-day-card')">店家管理</button>
+  <button class="drawer-item" onclick="drawerGo('manual-card')">手動新增預約</button>
   <button class="drawer-item" onclick="drawerGo('export-card')">匯出預約紀錄</button>
   <button class="drawer-item" onclick="drawerGo('services-card')">服務項目設定</button>
   <div class="drawer-spacer"></div>
@@ -375,7 +376,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <div class="msg" id="ex-msg"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="manual-card">
         <h2>手動新增預約（電話 / 現場）</h2>
         <label>服務</label>
         <select id="mb-service"></select>
