@@ -58,7 +58,7 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-// 頁面打開/點開鈴鐺時通知這裡：紅圈歸零
+// 點開鈴鐺看通知（或關閉推播）時通知這裡：紅圈歸零；單純打開App不清
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'yadeng-clear-badge') {
     event.waitUntil(setBadgeCount(0));

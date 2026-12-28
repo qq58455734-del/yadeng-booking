@@ -852,6 +852,7 @@ async function pollBellBookings() {
       markBellSeen(changed.concat(fresh));
       renderBellList();
       markBellHistoryRead();
+      clearAppBadge(); // 鈴鐺清單開著看到新通知，紅圈歸零
     } else {
       bellNewBookings = fresh;
       if (changed.length) addBellHistory(changed, false);
@@ -1011,7 +1012,7 @@ function showAdminMain() {
   loadAdminAll();
   startBellPolling();
   refreshPushStatus();
-  clearAppBadge(); // 打開店家管理 = 看過了，主畫面紅圈歸零
+  // 打開/切回店家管理不清紅圈（不用滑掉App）；點開鈴鐺看通知才歸零
 }
 async function tryAutoAdminLogin(showError) {
   if (!adminPw) return false;
