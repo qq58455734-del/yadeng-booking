@@ -188,6 +188,11 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
     html.android .day-booking-main { font-size: 18px; }
     html.android .day-booking-status { font-size: 15px; }
   }
+  /* 推播已開啟：收成一行小卡並移到管理區最後，不佔最上層（Peter 2026-12-28） */
+  .card.push-compact, html.android .card.push-compact { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+  .push-compact h2, .push-compact .muted, .push-compact .msg { display: none; }
+  .push-compact #push-status { flex: 1 1 auto; min-width: 0; margin: 0 !important; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .push-compact #push-btn, html.android .push-compact #push-btn { flex: none; width: auto; margin: 0; padding: 8px 16px; font-size: 15px; min-height: 40px; }
 </style>
 </head>
 <body>
@@ -277,7 +282,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
       <div class="msg" id="admin-login-msg"></div>
     </div>
     <div id="admin-main" class="hidden">
-      <div class="card">
+      <div class="card" id="push-card">
         <h2>預約通知（手機推播＋紅圈）</h2>
         <p class="muted" style="margin-top:0">開啟後，有人預約或取消，這支手機會收到通知，主畫面圖示也會出現紅圈數字。打開店家管理看過，紅圈就消失。兩位管理員各在自己手機開啟一次。</p>
         <p id="push-status" style="margin:8px 0">檢查中…</p>
@@ -910,22 +915,34 @@ if ('serviceWorker' in navigator) {
     if (event.data && event.data.type === 'yadeng-clear-badge') pollBellBookings();
   });
 }
+// 已開啟 → 收成一行、移到管理區最後（當日預約等卡片之後）；未開啟/被封鎖/不支援 → 回到最上層完整卡片
+function layoutPushCard(enabled) {
+  const card = $('push-card');
+  const main = $('admin-main');
+  if (!card || !main) return;
+  card.classList.toggle('push-compact', !!enabled);
+  if (enabled) main.appendChild(card);
+  else main.insertBefore(card, main.firstElementChild);
+}
 async function refreshPushStatus() {
   const statusEl = $('push-status');
   const btn = $('push-btn');
   if (!statusEl || !btn) return;
   if (!pushSupported()) {
+    layoutPushCard(false);
     statusEl.textContent = '狀態：這台裝置不支援推播（iPhone 需 iOS 16.4 以上）';
     btn.disabled = true;
     return;
   }
   if (!isStandaloneApp()) {
+    layoutPushCard(false);
     statusEl.textContent = '狀態：未開啟。請先把店家管理加入主畫面，再從主畫面圖示打開，按下面按鈕。';
     btn.textContent = '開啟預約通知';
     btn.disabled = false;
     return;
   }
   if (Notification.permission === 'denied') {
+    layoutPushCard(false);
     statusEl.textContent = '狀態：通知已被封鎖。請到 iPhone「設定 → 通知 → 雅登店家管理」改為允許。';
     btn.disabled = true;
     return;
@@ -934,14 +951,17 @@ async function refreshPushStatus() {
     const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     const sub = await reg.pushManager.getSubscription();
     if (sub && Notification.permission === 'granted') {
-      statusEl.textContent = '狀態：已開啟 ✓ 有人預約/取消會通知這支手機';
-      btn.textContent = '關閉預約通知';
+      statusEl.textContent = '預約通知：已開啟 ✓';
+      btn.textContent = '關閉';
+      layoutPushCard(true);
     } else {
+      layoutPushCard(false);
       statusEl.textContent = '狀態：未開啟';
       btn.textContent = '開啟預約通知';
     }
     btn.disabled = false;
   } catch (e) {
+    layoutPushCard(false);
     statusEl.textContent = '狀態：檢查失敗（' + e.message + '）';
     btn.disabled = false;
   }
