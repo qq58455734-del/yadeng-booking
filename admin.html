@@ -112,7 +112,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .svc { min-height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow-wrap: anywhere; }
   .slot { min-height: 48px; white-space: nowrap; }
   .row > div { min-width: 0; }
-  #ad-date { flex: 1 1 170px; }
+  /* #ad-date 整條寬規則在 .card-head 附近（update23） */
   .mini { min-height: 40px; white-space: nowrap; }
   .item .row .mini { flex: 1 1 0; }
   .status-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
@@ -137,10 +137,17 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); right: 14px; z-index: 9000; width: min(370px, calc(100vw - 28px)); max-height: min(72vh, 580px); overflow-y: auto; background: #123a2f; border: 1px solid #e8c87a; border-radius: 16px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .bell-head h2 { margin: 0; }
-  /* 當日預約卡片標題列：登出放右上角，不再卡在日期列與預約清單之間（update19） */
+  /* 當日預約卡片標題列（update23，Peter 核准示意圖）：重新整理在標題右手邊同一排，
+     日期框整條寬在下面，預約清單再下面；登出已藏進左上角 ☰ 選單（update22） */
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .card-head h2 { margin: 0; min-width: 0; }
-  .card-head .logout-btn { flex: none; min-height: 44px; padding: 9px 16px; }
+  .card-head .mini { flex: none; min-height: 44px; padding: 9px 16px; }
+  #ad-date { display: block; width: 100%; }
+  /* 左上角選單（只有店家登入後才顯示）：登出很少用，藏進 ☰ 選單，不佔畫面、不怕誤按 */
+  .menu-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 14px; z-index: 9000; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #e8c87a; background: #123a2f; color: #e8c87a; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.45); -webkit-tap-highlight-color: transparent; }
+  .menu-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); left: 14px; z-index: 9000; width: min(220px, calc(100vw - 28px)); background: #123a2f; border: 1px solid #e8c87a; border-radius: 16px; padding: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .menu-item { display: block; width: 100%; min-height: 48px; padding: 12px 14px; border: 0; border-radius: 10px; background: transparent; color: #f3ead8; font-size: 17px; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .menu-item:active { background: #1c4a3a; }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   /* 清除記錄移到面板底部整寬一顆（update20）：右上角只留關閉，不再兩顆擠在一起、左邊留大空格 */
   .bell-head .mini { flex: none; min-height: 44px; padding: 9px 16px; }
@@ -218,6 +225,12 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
 </head>
 <body>
 <div class="toast" id="toast">已儲存 ✓</div>
+<button id="menu-btn" class="menu-btn hidden" onclick="toggleAdminMenu(event)" aria-label="選單" aria-haspopup="true" aria-expanded="false">
+  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+</button>
+<div id="menu-panel" class="menu-panel hidden" onclick="event.stopPropagation()">
+  <button class="menu-item" onclick="adminLogout()">登出</button>
+</div>
 <button id="bell-btn" class="bell-btn hidden" onclick="toggleBellPanel(event)" aria-label="新預約通知">
   <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
   <span id="bell-badge" class="bell-badge hidden"></span>
@@ -314,12 +327,9 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
       <div class="card">
         <div class="card-head">
           <h2>當日預約</h2>
-          <button class="mini logout-btn" onclick="adminLogout()">登出</button>
-        </div>
-        <div class="row">
-          <input type="date" id="ad-date" onchange="loadAdminDay()">
           <button class="mini" id="ad-refresh-btn" onclick="loadAdminDay(true)">重新整理</button>
         </div>
+        <input type="date" id="ad-date" onchange="loadAdminDay()">
         <div id="ad-bookings" style="margin-top:14px"></div>
         <h3>店休 / 擋下時段</h3>
         <div id="ad-blocks"></div>
@@ -977,8 +987,30 @@ async function deleteBellItem(i, wrap) {
     showToast('刪除失敗，請再試一次');
   }
 }
+// ---------- 左上角選單（登出藏在裡面，只有登入後才顯示） ----------
+function updateAdminMenuUI() {
+  $('menu-btn').classList.toggle('hidden', !adminLoggedIn);
+  if (!adminLoggedIn) closeAdminMenu();
+}
+function toggleAdminMenu(event) {
+  if (event) event.stopPropagation();
+  if (!adminLoggedIn) return;
+  const panel = $('menu-panel');
+  const opening = panel.classList.contains('hidden');
+  if (opening) closeBellPanel(); // 兩個面板不要同時開著
+  panel.classList.toggle('hidden', !opening);
+  $('menu-btn').setAttribute('aria-expanded', opening ? 'true' : 'false');
+}
+function closeAdminMenu() {
+  $('menu-panel').classList.add('hidden');
+  $('menu-btn').setAttribute('aria-expanded', 'false');
+}
+// 點選單外面就收起；Esc 也收起
+document.addEventListener('click', () => closeAdminMenu());
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdminMenu(); });
 function toggleBellPanel(event) {
   if (event) event.stopPropagation();
+  closeAdminMenu();
   const panel = $('bell-panel');
   if (!panel.classList.contains('hidden')) { closeBellPanel(); return; }
   // 點開 = 看過了：徽章歸零，但通知歷史保留，之後再點鈴鐺還看得到
@@ -1195,6 +1227,7 @@ function showAdminMain() {
   $('tab-admin').classList.remove('hidden');
   $('admin-login').classList.add('hidden');
   $('admin-main').classList.remove('hidden');
+  updateAdminMenuUI();
   loadAdminAll();
   startBellPolling();
   refreshPushStatus();
@@ -1211,6 +1244,7 @@ async function tryAutoAdminLogin(showError) {
   } catch (e) {
     adminPw = '';
     adminLoggedIn = false;
+    updateAdminMenuUI();
     stopBellPolling();
     localStorage.removeItem(ADMIN_PW_KEY);
     sessionStorage.removeItem('adminPw');
@@ -1236,12 +1270,15 @@ async function adminLogin() {
   } catch (e) {
     adminPw = '';
     adminLoggedIn = false;
+    updateAdminMenuUI();
     msg('admin-login-msg', e.message);
   }
 }
 function adminLogout() {
+  closeAdminMenu();
   adminPw = '';
   adminLoggedIn = false;
+  updateAdminMenuUI();
   stopBellPolling();
   localStorage.removeItem(ADMIN_PW_KEY);
   localStorage.removeItem(ADMIN_MODE_KEY);
