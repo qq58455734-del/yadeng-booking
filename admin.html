@@ -137,6 +137,10 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); right: 14px; z-index: 9000; width: min(370px, calc(100vw - 28px)); max-height: min(72vh, 580px); overflow-y: auto; background: #123a2f; border: 1px solid #e8c87a; border-radius: 16px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .bell-head h2 { margin: 0; }
+  /* 當日預約卡片標題列：登出放右上角，不再卡在日期列與預約清單之間（update19） */
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .card-head h2 { margin: 0; min-width: 0; }
+  .card-head .logout-btn { flex: none; min-height: 44px; padding: 9px 16px; }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
@@ -305,11 +309,13 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <div class="msg" id="push-msg"></div>
       </div>
       <div class="card">
-        <h2>當日預約</h2>
+        <div class="card-head">
+          <h2>當日預約</h2>
+          <button class="mini logout-btn" onclick="adminLogout()">登出</button>
+        </div>
         <div class="row">
           <input type="date" id="ad-date" onchange="loadAdminDay()">
           <button class="mini" onclick="loadAdminDay()">重新整理</button>
-          <button class="mini" onclick="adminLogout()">登出</button>
         </div>
         <div id="ad-bookings" style="margin-top:14px"></div>
         <h3>店休 / 擋下時段</h3>
