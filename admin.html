@@ -148,7 +148,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-swipe { position: relative; overflow: hidden; border-radius: 12px; margin-bottom: 10px; }
   .bell-swipe .bell-item { position: relative; z-index: 1; margin-bottom: 0; background: #0b2e25; opacity: 1; touch-action: pan-y; transition: transform .18s ease; will-change: transform; }
   .bell-swipe.dragging .bell-item { transition: none; }
-  .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; visibility: hidden; }
+  .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; visibility: hidden; z-index: 2; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .bell-swipe.dragging .bell-del, .bell-swipe.open .bell-del { visibility: visible; }
   /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
   .day-booking { padding: 10px 12px; margin-bottom: 8px; }
@@ -709,6 +709,18 @@ let bellPolling = false;
 let bellFirstPoll = true;
 let bellNewBookings = [];   // 尚未點開看的新預約（徽章數字）
 let bellPanelBookings = []; // 鈴鐺通知歷史（存在 localStorage，關閉/重開頁面都還在）
+let bellDismissedKeys = new Set(); // 共用刪除：任一位管理員刪掉的通知（id:狀態），另一位同步消失
+function bellDismissKey(b) { return b && b.id ? b.id + ':' + (b.status || 'booked') : ''; }
+function isBellDismissed(b) { const k = bellDismissKey(b); return !!k && bellDismissedKeys.has(k); }
+// 把共用刪除套用到本機歷史/徽章/清單（另一位管理員刪的，下次輪詢就消失）
+function applyBellDismissed() {
+  if (!bellDismissedKeys.size) return;
+  saveBellHistory(bellHistory().filter((b) => !isBellDismissed(b)));
+  bellPanelBookings = bellPanelBookings.filter((b) => !isBellDismissed(b));
+  bellNewBookings = bellNewBookings.filter((b) => !isBellDismissed(b));
+  updateBellBadge();
+  if (!$('bell-panel').classList.contains('hidden')) renderBellList();
+}
 
 function bellSeenIds() {
   try {
@@ -749,6 +761,7 @@ function addBellHistory(bookings, unread) {
   const list = bellHistory();
   const byKey = new Map(list.map((b) => [bellKey(b), b]));
   for (const b of bookings || []) {
+    if (isBellDismissed(b)) continue; // 已被任一位管理員刪除，不再補回來
     const k = bellKey(b);
     if (!k) continue;
     const old = byKey.get(k);
@@ -764,16 +777,32 @@ function markBellHistoryRead() {
   // 只把存起來的記錄標為已看；畫面上這次仍顯示「新」，下次打開就沒有了
   saveBellHistory(bellHistory().map((b) => Object.assign({}, b, { bell_unread: false })));
 }
-function clearBellHistory() {
+async function clearBellHistory() {
   if (!bellHistory().length && !bellPanelBookings.length) { showToast('目前沒有通知記錄'); return; }
-  if (!confirm('確定要清除全部通知記錄嗎？預約本身不會被取消。')) return;
+  if (!confirm('確定要清除全部通知記錄嗎？兩位管理員的鈴鐺都會清除，預約本身不會被取消。')) return;
+  const snapshot = { history: bellHistory(), panel: bellPanelBookings.slice(), fresh: bellNewBookings.slice() };
+  const items = snapshot.history.concat(snapshot.panel, snapshot.fresh)
+    .filter((b) => b.id).map((b) => ({ id: b.id, status: b.status || 'booked' }));
   markBellSeen(bellPanelBookings); // 清除前記為已看，避免下一分鐘又跳回來
+  items.forEach((it) => bellDismissedKeys.add(it.id + ':' + it.status));
   try { localStorage.removeItem(BELL_HISTORY_KEY); localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
   bellPanelBookings = [];
   bellNewBookings = [];
   updateBellBadge();
   renderBellList();
-  showToast('通知記錄已清除 ✓');
+  try {
+    if (items.length) await post('/api/admin', { action: 'bellDismiss', items }, true);
+    showToast('通知記錄已清除 ✓');
+  } catch (e) {
+    // 資料庫沒刪成功就還原，免得兩邊不一致
+    items.forEach((it) => bellDismissedKeys.delete(it.id + ':' + it.status));
+    saveBellHistory(snapshot.history);
+    bellPanelBookings = snapshot.panel;
+    bellNewBookings = snapshot.fresh;
+    updateBellBadge();
+    renderBellList();
+    showToast('清除失敗，請再試一次');
+  }
 }
 function isBellNew(b, seenIds, lastSeen) {
   if (b.id) {
@@ -798,8 +827,8 @@ function updateBellBadge() {
 const BELL_DEL_W = 76; // 左滑露出的刪除按鈕寬度
 function renderBellList() {
   $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b, i) =>
-    '<div class="bell-swipe">' +
-    '<button class="bell-del" onclick="deleteBellItem(' + i + ')">刪除</button>' +
+    '<div class="bell-swipe" data-i="' + i + '">' +
+    '<button class="bell-del">刪除</button>' +
     '<button class="item bell-item' + (b.status === 'cancelled' ? ' cancelled' : '') + '" data-date="' + esc(b.date) + '">' +
     '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') +
     (b.status === 'cancelled' ? '<span class="bell-cancel-tag">已取消</span>' : (b.status && b.status !== 'booked' ? '<span class="bell-cancel-tag">' + esc(STATUS_TW[b.status] || b.status) + '</span>' : '')) +
@@ -820,7 +849,19 @@ function closeBellSwipes(except) {
 // 只有橫向移動明顯大於直向時才接管，避免捲清單被誤判成左滑。
 function bindBellSwipe(wrap) {
   const item = wrap.querySelector('.bell-item');
+  const del = wrap.querySelector('.bell-del');
   let startX = 0, startY = 0, baseX = 0, dx = 0, dragging = false, decided = false, suppressClick = false;
+  // 刪除鈕用 pointerup 直接觸發（不用等 click）：iOS 左滑後第一下 click 常被
+  // 當成滑動收尾吞掉，要按第二次才刪（Peter 2026-12-29 回報）。guard 防 pointerup+click 重複刪。
+  let delFired = false;
+  const fireDelete = (e) => {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    if (delFired) return;
+    delFired = true;
+    deleteBellItem(Number(wrap.dataset.i));
+  };
+  del.addEventListener('pointerup', fireDelete);
+  del.addEventListener('click', fireDelete); // pointerup 沒觸發時的備援，guard 保證只刪一次
   item.addEventListener('pointerdown', (e) => {
     closeBellSwipes(wrap);
     startX = e.clientX; startY = e.clientY; dx = 0;
@@ -849,6 +890,8 @@ function bindBellSwipe(wrap) {
     const open = (baseX + dx) < -BELL_DEL_W / 2;
     wrap.classList.toggle('open', open);
     item.style.transform = open ? 'translateX(' + (-BELL_DEL_W) + 'px)' : '';
+    // 滑完的 click 若瀏覽器沒送出，suppressClick 不能一直留著吞掉下一次點按，350ms 後自動失效
+    if (suppressClick) setTimeout(() => { suppressClick = false; }, 350);
   };
   item.addEventListener('pointerup', finish);
   item.addEventListener('pointercancel', finish);
@@ -858,19 +901,33 @@ function bindBellSwipe(wrap) {
     goBellBooking(item.dataset.date);
   });
 }
-// 單筆刪除：只刪這支手機的通知記錄，預約本身不動，另一位管理員不受影響。
-// 刪除前記為已看，避免下一分鐘輪詢又把同一筆補回來；之後狀態再變（例：又取消）仍會新通知。
-function deleteBellItem(i) {
+// 單筆刪除（共用）：寫進資料庫，另一位管理員下次輪詢（60 秒內/切回前景）也跟著消失。
+// 預約本身不動。key 含狀態：刪掉待服務通知後客人取消，取消通知仍會重新跳出來。
+async function deleteBellItem(i) {
   const b = bellPanelBookings[i];
   if (!b) return;
+  const snapshot = { history: bellHistory(), panel: bellPanelBookings.slice(), fresh: bellNewBookings.slice() };
   markBellSeen([b]);
   const k = bellKey(b);
+  const dk = bellDismissKey(b);
+  if (dk) bellDismissedKeys.add(dk);
   bellPanelBookings = bellPanelBookings.filter((x) => bellKey(x) !== k);
   saveBellHistory(bellHistory().filter((x) => bellKey(x) !== k));
   bellNewBookings = bellNewBookings.filter((x) => bellKey(x) !== k);
   updateBellBadge();
   renderBellList();
-  showToast('已刪除這筆通知記錄 ✓');
+  try {
+    if (b.id) await post('/api/admin', { action: 'bellDismiss', items: [{ id: b.id, status: b.status || 'booked' }] }, true);
+    showToast('已刪除這筆通知記錄 ✓');
+  } catch (e) {
+    if (dk) bellDismissedKeys.delete(dk);
+    saveBellHistory(snapshot.history);
+    bellPanelBookings = snapshot.panel;
+    bellNewBookings = snapshot.fresh;
+    updateBellBadge();
+    renderBellList();
+    showToast('刪除失敗，請再試一次');
+  }
 }
 function toggleBellPanel(event) {
   if (event) event.stopPropagation();
@@ -905,6 +962,11 @@ async function pollBellBookings() {
   bellPolling = true;
   try {
     const data = await post('/api/admin', { action: 'upcoming' }, true);
+    if (Array.isArray(data.dismissed)) {
+      data.dismissed.forEach((d) => bellDismissedKeys.add(d.booking_id + ':' + (d.status || 'booked')));
+      applyBellDismissed(); // 另一位管理員刪掉的，這邊同步消失
+    }
+    data.bookings = (data.bookings || []).filter((b) => !isBellDismissed(b));
     if (!localStorage.getItem(BELL_HISTORY_INIT_KEY)) {
       // 升級後第一次：把現有預約（含最近取消）補進通知歷史，之前看過消失的也找得回來
       addBellHistory(data.bookings || [], false);
