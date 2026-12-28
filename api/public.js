@@ -3,6 +3,21 @@ const {
   sb, toMin, toTime, overlaps, isSunday, validDate, insertBooking, normalizeCode, checkSlot, sendError, isPastSlot,
   OPEN_MIN, CLOSE_MIN,
 } = require('./_lib');
+const { notifyAdmins } = require('./_push');
+
+// 推播內容不放客人電話；推播失敗不影響預約結果
+async function pushBooking(kind, b) {
+  const dateLabel = `${Number(b.date.slice(5, 7))}/${Number(b.date.slice(8, 10))}`;
+  const who = b.nickname ? `${b.name}（${b.nickname}）` : b.name;
+  try {
+    await notifyAdmins({
+      title: kind === 'cancelled' ? '雅登：預約取消' : '雅登：新預約',
+      body: `${dateLabel} ${b.start_time} ${b.service_name}・${who}・代碼 ${b.code}`,
+      url: '/admin.html',
+      tag: `booking-${b.id || b.code}-${kind}`,
+    });
+  } catch (e) { /* 推播壞掉也不能讓客人預約失敗 */ }
+}
 
 module.exports = async (req, res) => {
   try {
@@ -76,6 +91,7 @@ module.exports = async (req, res) => {
           nickname: nickname ? String(nickname).trim() : null,
           status: 'booked',
         });
+        await pushBooking('booked', booking);
         return res.status(200).json({
           booking: {
             code: booking.code,
@@ -105,6 +121,7 @@ module.exports = async (req, res) => {
             body: { status: 'cancelled' },
           });
           b.status = 'cancelled';
+          await pushBooking('cancelled', b);
         }
         return res.status(200).json({ booking: b });
       }
