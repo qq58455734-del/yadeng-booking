@@ -142,7 +142,9 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .card-head h2 { margin: 0; min-width: 0; }
   .card-head .logout-btn { flex: none; min-height: 44px; padding: 9px 16px; }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
-  .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  /* 清除記錄移到面板底部整寬一顆（update20）：右上角只留關閉，不再兩顆擠在一起、左邊留大空格 */
+  .bell-head .mini { flex: none; min-height: 44px; padding: 9px 16px; }
+  .bell-clear { display: block; width: 100%; min-height: 44px; margin-top: 2px; }
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .bell-cancel-tag { display: inline-block; background: #666; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   /* 已取消只淡化文字顏色，不用 opacity：整層半透明會讓底下的紅色刪除透出來（update16） */
@@ -221,8 +223,9 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   <span id="bell-badge" class="bell-badge hidden"></span>
 </button>
 <div id="bell-panel" class="bell-panel hidden" onclick="event.stopPropagation()">
-  <div class="bell-head"><h2>預約通知</h2><div class="bell-actions"><button class="mini" onclick="clearBellHistory()">清除記錄</button><button class="mini" onclick="closeBellPanel()">關閉</button></div></div>
+  <div class="bell-head"><h2>預約通知</h2><button class="mini" onclick="closeBellPanel()">關閉</button></div>
   <div id="bell-list"></div>
+  <button id="bell-clear" class="mini bell-clear hidden" onclick="clearBellHistory()">清除記錄</button>
 </div>
 <div class="wrap">
   <header>
@@ -873,6 +876,8 @@ function renderBellList(force) {
     '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
     '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約，往左滑刪除</div></button></div>'
   ).join('') : '<p class="muted" style="margin:0">目前沒有通知記錄。</p>';
+  // 底部清除記錄：有記錄才顯示，沒記錄不佔位置（update20）
+  $('bell-clear').classList.toggle('hidden', !bellPanelBookings.length);
   document.querySelectorAll('#bell-list .bell-swipe').forEach(bindBellSwipe);
 }
 function closeBellSwipes(except) {
