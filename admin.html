@@ -142,6 +142,11 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .bell-cancel-tag { display: inline-block; background: #666; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .bell-item.cancelled { opacity: .6; }
+  /* 鈴鐺通知單筆左滑刪除：往左滑露出紅色刪除，只刪這支手機的通知記錄 */
+  .bell-swipe { position: relative; overflow: hidden; border-radius: 12px; margin-bottom: 10px; }
+  .bell-swipe .bell-item { position: relative; z-index: 1; margin-bottom: 0; touch-action: pan-y; transition: transform .18s ease; will-change: transform; }
+  .bell-swipe.dragging .bell-item { transition: none; }
+  .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; }
   /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
   .day-booking { padding: 10px 12px; margin-bottom: 8px; }
   .day-booking.dim { opacity: .55; }
@@ -694,6 +699,7 @@ async function cancelMyBooking() {
 const BELL_LAST_SEEN_KEY = 'yadengAdminBellLastSeen';
 const BELL_SEEN_IDS_KEY = 'yadengAdminBellSeenIds';
 const BELL_HISTORY_KEY = 'yadengAdminBellHistory'; // 通知歷史：看過徽章歸零，清單仍保留在這台手機
+const BELL_HISTORY_MAX = 30; // 最多留 30 筆（約一週多），超過自動刪最舊的；一天客人不多，不用留 100 筆
 const BELL_HISTORY_INIT_KEY = 'yadengAdminBellHistoryInit'; // 歷史已建立/已清除過，避免清除後又自動補回
 let bellTimer = null;
 let bellPolling = false;
@@ -728,14 +734,14 @@ function markBellSeen(bookings) {
 function bellHistory() {
   try {
     const list = JSON.parse(localStorage.getItem(BELL_HISTORY_KEY) || '[]');
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.slice(0, BELL_HISTORY_MAX) : [];
   } catch (e) { return []; }
 }
 function saveBellHistory(list) {
-  try { localStorage.setItem(BELL_HISTORY_KEY, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+  try { localStorage.setItem(BELL_HISTORY_KEY, JSON.stringify(list.slice(0, BELL_HISTORY_MAX))); } catch (e) {}
 }
 function bellKey(b) { return b.id || ((b.code || '') + '|' + (b.date || '') + '|' + (b.phone || '')); }
-// 把預約併入通知歷史（去重、最新在上、最多留 100 筆）；unread=true 時顯示「新」標籤
+// 把預約併入通知歷史（去重、最新在上、最多留 30 筆）；unread=true 時顯示「新」標籤
 function addBellHistory(bookings, unread) {
   const list = bellHistory();
   const byKey = new Map(list.map((b) => [bellKey(b), b]));
@@ -747,7 +753,7 @@ function addBellHistory(bookings, unread) {
   }
   bellPanelBookings = Array.from(byKey.values())
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
-    .slice(0, 100);
+    .slice(0, BELL_HISTORY_MAX);
   saveBellHistory(bellPanelBookings);
   return bellPanelBookings;
 }
@@ -786,15 +792,82 @@ function updateBellBadge() {
   badge.textContent = bellNewBookings.length > 99 ? '99+' : String(bellNewBookings.length);
   badge.classList.toggle('hidden', bellNewBookings.length === 0);
 }
+const BELL_DEL_W = 76; // 左滑露出的刪除按鈕寬度
 function renderBellList() {
-  $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b) =>
-    '<button class="item bell-item' + (b.status === 'cancelled' ? ' cancelled' : '') + '" onclick="goBellBooking(\'' + esc(b.date) + '\')">' +
+  $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b, i) =>
+    '<div class="bell-swipe">' +
+    '<button class="bell-del" onclick="deleteBellItem(' + i + ')">刪除</button>' +
+    '<button class="item bell-item' + (b.status === 'cancelled' ? ' cancelled' : '') + '" data-date="' + esc(b.date) + '">' +
     '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') +
     (b.status === 'cancelled' ? '<span class="bell-cancel-tag">已取消</span>' : (b.status && b.status !== 'booked' ? '<span class="bell-cancel-tag">' + esc(STATUS_TW[b.status] || b.status) + '</span>' : '')) +
     esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
     '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
-    '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約</div></button>'
+    '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約，往左滑刪除</div></button></div>'
   ).join('') : '<p class="muted" style="margin:0">目前沒有通知記錄。</p>';
+  document.querySelectorAll('#bell-list .bell-swipe').forEach(bindBellSwipe);
+}
+function closeBellSwipes(except) {
+  document.querySelectorAll('#bell-list .bell-swipe.open').forEach((w) => {
+    if (w === except) return;
+    w.classList.remove('open');
+    w.querySelector('.bell-item').style.transform = '';
+  });
+}
+// 左滑手勢：觸控與滑鼠共用 Pointer Events；touch-action:pan-y 讓上下捲動照常，
+// 只有橫向移動明顯大於直向時才接管，避免捲清單被誤判成左滑。
+function bindBellSwipe(wrap) {
+  const item = wrap.querySelector('.bell-item');
+  let startX = 0, startY = 0, baseX = 0, dx = 0, dragging = false, decided = false, suppressClick = false;
+  item.addEventListener('pointerdown', (e) => {
+    closeBellSwipes(wrap);
+    startX = e.clientX; startY = e.clientY; dx = 0;
+    baseX = wrap.classList.contains('open') ? -BELL_DEL_W : 0;
+    dragging = true; decided = false; suppressClick = false;
+  });
+  item.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const mx = e.clientX - startX, my = e.clientY - startY;
+    if (!decided) {
+      if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+      decided = true;
+      if (Math.abs(my) > Math.abs(mx)) { dragging = false; return; } // 直向捲動，不接管
+      wrap.classList.add('dragging');
+      try { item.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    dx = mx;
+    const x = Math.max(-BELL_DEL_W, Math.min(0, baseX + mx));
+    item.style.transform = 'translateX(' + x + 'px)';
+    if (Math.abs(mx) > 8) suppressClick = true;
+  });
+  const finish = () => {
+    if (!dragging && !wrap.classList.contains('dragging')) return;
+    dragging = false;
+    wrap.classList.remove('dragging');
+    const open = (baseX + dx) < -BELL_DEL_W / 2;
+    wrap.classList.toggle('open', open);
+    item.style.transform = open ? 'translateX(' + (-BELL_DEL_W) + 'px)' : '';
+  };
+  item.addEventListener('pointerup', finish);
+  item.addEventListener('pointercancel', finish);
+  item.addEventListener('click', () => {
+    if (suppressClick) { suppressClick = false; return; } // 剛滑完的 click 不跳頁
+    if (wrap.classList.contains('open')) { closeBellSwipes(null); return; } // 已露出刪除時點一下先收回
+    goBellBooking(item.dataset.date);
+  });
+}
+// 單筆刪除：只刪這支手機的通知記錄，預約本身不動，另一位管理員不受影響。
+// 刪除前記為已看，避免下一分鐘輪詢又把同一筆補回來；之後狀態再變（例：又取消）仍會新通知。
+function deleteBellItem(i) {
+  const b = bellPanelBookings[i];
+  if (!b) return;
+  markBellSeen([b]);
+  const k = bellKey(b);
+  bellPanelBookings = bellPanelBookings.filter((x) => bellKey(x) !== k);
+  saveBellHistory(bellHistory().filter((x) => bellKey(x) !== k));
+  bellNewBookings = bellNewBookings.filter((x) => bellKey(x) !== k);
+  updateBellBadge();
+  renderBellList();
+  showToast('已刪除這筆通知記錄 ✓');
 }
 function toggleBellPanel(event) {
   if (event) event.stopPropagation();
