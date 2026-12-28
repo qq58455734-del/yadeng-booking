@@ -150,6 +150,13 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-swipe.dragging .bell-item { transition: none; }
   .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; visibility: hidden; z-index: 2; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .bell-swipe.dragging .bell-del, .bell-swipe.open .bell-del { visibility: visible; }
+  /* 刪除動畫（update18）：整筆往左滑出＋淡出，高度同時收合，下面的項目平順往上補，不跳版 */
+  .bell-swipe.removing { transition: height .25s ease, margin-bottom .25s ease, opacity .25s ease; opacity: 0; pointer-events: none; }
+  .bell-swipe.removing .bell-item { transition: transform .25s ease; transform: translateX(-110%) !important; }
+  .bell-swipe.removing .bell-del { visibility: hidden; }
+  @media (prefers-reduced-motion: reduce) {
+    .bell-swipe.removing, .bell-swipe.removing .bell-item { transition: none; }
+  }
   /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
   .day-booking { padding: 10px 12px; margin-bottom: 8px; }
   .day-booking.dim { opacity: .55; }
@@ -785,13 +792,19 @@ async function clearBellHistory() {
     .filter((b) => b.id).map((b) => ({ id: b.id, status: b.status || 'booked' }));
   markBellSeen(bellPanelBookings); // 清除前記為已看，避免下一分鐘又跳回來
   items.forEach((it) => bellDismissedKeys.add(it.id + ':' + it.status));
+  // 先播淡出收合動畫，伺服器刪除同時進行（樂觀刪除，不用等）
+  const wraps = Array.from(document.querySelectorAll('#bell-list .bell-swipe'));
+  const anim = animateBellRemoval(wraps);
+  const req = items.length ? post('/api/admin', { action: 'bellDismiss', items }, true) : Promise.resolve();
+  req.catch(() => {});
+  await anim;
   try { localStorage.removeItem(BELL_HISTORY_KEY); localStorage.setItem(BELL_HISTORY_INIT_KEY, '1'); } catch (e) {}
   bellPanelBookings = [];
   bellNewBookings = [];
   updateBellBadge();
-  renderBellList();
+  renderBellList(true);
   try {
-    if (items.length) await post('/api/admin', { action: 'bellDismiss', items }, true);
+    await req;
     showToast('通知記錄已清除 ✓');
   } catch (e) {
     // 資料庫沒刪成功就還原，免得兩邊不一致
@@ -800,7 +813,7 @@ async function clearBellHistory() {
     bellPanelBookings = snapshot.panel;
     bellNewBookings = snapshot.fresh;
     updateBellBadge();
-    renderBellList();
+    renderBellList(true);
     showToast('清除失敗，請再試一次');
   }
 }
@@ -825,7 +838,25 @@ function updateBellBadge() {
   badge.classList.toggle('hidden', bellNewBookings.length === 0);
 }
 const BELL_DEL_W = 76; // 左滑露出的刪除按鈕寬度
-function renderBellList() {
+const BELL_REMOVE_MS = 260; // 刪除動畫時間（CSS .25s + 緩衝）
+let bellDeleteAnimating = 0; // 動畫進行中先不重繪清單，避免項目瞬間跳掉；動畫結束強制重繪
+function bellRemoveMs() {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : BELL_REMOVE_MS; } catch (e) { return BELL_REMOVE_MS; }
+}
+// 把指定項目滑出＋淡出＋高度收合；回傳 Promise，動畫結束才 resolve
+function animateBellRemoval(wraps) {
+  const list = (wraps || []).filter(Boolean);
+  const ms = bellRemoveMs();
+  if (!list.length || !ms) return Promise.resolve();
+  bellDeleteAnimating++;
+  list.forEach((w) => { w.style.height = w.offsetHeight + 'px'; });
+  // 強制 reflow，讓瀏覽器先記住起始高度，收合才有動畫
+  void (list[0] && list[0].offsetHeight);
+  list.forEach((w) => { w.classList.add('removing'); w.style.height = '0px'; w.style.marginBottom = '0px'; });
+  return new Promise((resolve) => setTimeout(() => { bellDeleteAnimating--; resolve(); }, ms));
+}
+function renderBellList(force) {
+  if (bellDeleteAnimating > 0 && !force) return; // 刪除動畫中，延後重繪
   $('bell-list').innerHTML = bellPanelBookings.length ? bellPanelBookings.map((b, i) =>
     '<div class="bell-swipe" data-i="' + i + '">' +
     '<button class="bell-del">刪除</button>' +
@@ -858,7 +889,7 @@ function bindBellSwipe(wrap) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
     if (delFired) return;
     delFired = true;
-    deleteBellItem(Number(wrap.dataset.i));
+    deleteBellItem(Number(wrap.dataset.i), wrap);
   };
   del.addEventListener('pointerup', fireDelete);
   del.addEventListener('click', fireDelete); // pointerup 沒觸發時的備援，guard 保證只刪一次
@@ -903,29 +934,35 @@ function bindBellSwipe(wrap) {
 }
 // 單筆刪除（共用）：寫進資料庫，另一位管理員下次輪詢（60 秒內/切回前景）也跟著消失。
 // 預約本身不動。key 含狀態：刪掉待服務通知後客人取消，取消通知仍會重新跳出來。
-async function deleteBellItem(i) {
+async function deleteBellItem(i, wrap) {
   const b = bellPanelBookings[i];
   if (!b) return;
   const snapshot = { history: bellHistory(), panel: bellPanelBookings.slice(), fresh: bellNewBookings.slice() };
   markBellSeen([b]);
   const k = bellKey(b);
   const dk = bellDismissKey(b);
-  if (dk) bellDismissedKeys.add(dk);
+  if (dk) bellDismissedKeys.add(dk); // 先記已刪除，動畫中輪詢也不會補回來
+  // 滑出淡出＋高度收合動畫，伺服器刪除同時進行（樂觀刪除，不用確認、不用等）
+  const anim = animateBellRemoval(wrap ? [wrap] : []);
+  const req = b.id ? post('/api/admin', { action: 'bellDismiss', items: [{ id: b.id, status: b.status || 'booked' }] }, true) : Promise.resolve();
+  req.catch(() => {}); // 先掛著避免未處理 rejection，成敗下面 await 再判斷
+  await anim;
   bellPanelBookings = bellPanelBookings.filter((x) => bellKey(x) !== k);
   saveBellHistory(bellHistory().filter((x) => bellKey(x) !== k));
   bellNewBookings = bellNewBookings.filter((x) => bellKey(x) !== k);
   updateBellBadge();
-  renderBellList();
+  renderBellList(true);
   try {
-    if (b.id) await post('/api/admin', { action: 'bellDismiss', items: [{ id: b.id, status: b.status || 'booked' }] }, true);
+    await req;
     showToast('已刪除這筆通知記錄 ✓');
   } catch (e) {
+    // 伺服器失敗就把這筆還原回清單
     if (dk) bellDismissedKeys.delete(dk);
     saveBellHistory(snapshot.history);
     bellPanelBookings = snapshot.panel;
     bellNewBookings = snapshot.fresh;
     updateBellBadge();
-    renderBellList();
+    renderBellList(true);
     showToast('刪除失敗，請再試一次');
   }
 }
