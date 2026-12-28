@@ -141,12 +141,15 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-actions { display: flex; gap: 8px; flex-shrink: 0; }
   .bell-new-tag { display: inline-block; background: #d93636; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
   .bell-cancel-tag { display: inline-block; background: #666; color: #fff; font-size: 12px; font-weight: bold; border-radius: 999px; padding: 1px 8px; margin-right: 6px; vertical-align: 2px; }
-  .bell-item.cancelled { opacity: .6; }
+  /* 已取消只淡化文字顏色，不用 opacity：整層半透明會讓底下的紅色刪除透出來（update16） */
+  .bell-item.cancelled { color: #9db3a8; }
+  .bell-item.cancelled .muted { color: #7f9488; }
   /* 鈴鐺通知單筆左滑刪除：往左滑露出紅色刪除，只刪這支手機的通知記錄 */
   .bell-swipe { position: relative; overflow: hidden; border-radius: 12px; margin-bottom: 10px; }
-  .bell-swipe .bell-item { position: relative; z-index: 1; margin-bottom: 0; touch-action: pan-y; transition: transform .18s ease; will-change: transform; }
+  .bell-swipe .bell-item { position: relative; z-index: 1; margin-bottom: 0; background: #0b2e25; opacity: 1; touch-action: pan-y; transition: transform .18s ease; will-change: transform; }
   .bell-swipe.dragging .bell-item { transition: none; }
-  .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; }
+  .bell-del { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border: 0; border-radius: 0 12px 12px 0; background: #d93636; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; visibility: hidden; }
+  .bell-swipe.dragging .bell-del, .bell-swipe.open .bell-del { visibility: visible; }
   /* 當日預約收合卡片：一筆一行，點開才看詳情與狀態按鈕 */
   .day-booking { padding: 10px 12px; margin-bottom: 8px; }
   .day-booking.dim { opacity: .55; }
