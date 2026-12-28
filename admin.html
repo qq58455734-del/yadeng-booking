@@ -145,9 +145,21 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   #ad-date { display: block; width: 100%; }
   /* 左上角選單（只有店家登入後才顯示）：登出很少用，藏進 ☰ 選單，不佔畫面、不怕誤按 */
   .menu-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 14px; z-index: 9000; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #e8c87a; background: #123a2f; color: #e8c87a; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.45); -webkit-tap-highlight-color: transparent; }
-  .menu-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); left: 14px; z-index: 9000; width: min(160px, calc(100vw - 28px)); background: #123a2f; border: 1px solid #e8c87a; border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
-  .menu-item { display: block; width: 100%; min-height: 44px; padding: 12px; border: 0; border-radius: 8px; background: transparent; color: #f3ead8; font-size: 16px; line-height: 1.25; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .menu-item:active { background: #1c4a3a; }
+  /* 左側抽屜選單（update27，Peter 核准示意圖）：☰ 從左邊滑出，寬約 58%（上限 260px），
+     右邊暗色遮罩點一下收起；少用的功能（登出等）都收在這裡，之後加選項往下疊。 */
+  .drawer-overlay { position: fixed; inset: 0; z-index: 9001; background: rgba(0,0,0,.45); opacity: 0; visibility: hidden; transition: opacity .28s ease, visibility 0s linear .28s; -webkit-tap-highlight-color: transparent; }
+  .drawer-overlay.open { opacity: 1; visibility: visible; transition: opacity .28s ease; }
+  .drawer { position: fixed; top: 0; left: 0; bottom: 0; z-index: 9002; width: min(58vw, 260px); background: #0e3a2d; border-right: 1px solid #e8c87a; box-shadow: 10px 0 30px rgba(0,0,0,.5); padding: calc(env(safe-area-inset-top, 0px) + 18px) 14px calc(env(safe-area-inset-bottom, 0px) + 18px); display: flex; flex-direction: column; transform: translateX(-105%); visibility: hidden; transition: transform .28s ease, visibility 0s linear .28s; }
+  .drawer.open { transform: translateX(0); visibility: visible; transition: transform .28s ease; }
+  .drawer-head { color: #e8c87a; font-weight: bold; font-size: 18px; margin-bottom: 18px; padding: 0 10px; }
+  .drawer-item { display: block; width: 100%; min-height: 52px; padding: 14px 10px; border: 0; border-bottom: 1px solid #3a5a4d; background: transparent; color: #f3ead8; font-size: 17px; line-height: 1.25; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .drawer-item:active { background: #1c4a3a; }
+  .drawer-item.on { color: #e8c87a; font-weight: bold; }
+  .drawer-spacer { flex: 1 1 auto; }
+  .drawer-item.logout { border-bottom: 0; border-top: 1px solid #3a5a4d; color: #cdbf9f; }
+  @media (prefers-reduced-motion: reduce) {
+    .drawer, .drawer-overlay { transition: none; }
+  }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   /* 清除記錄移到面板底部整寬一顆（update20）：右上角只留關閉，不再兩顆擠在一起、左邊留大空格 */
   .bell-head .mini { flex: none; min-height: 44px; padding: 9px 16px; }
@@ -228,9 +240,15 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
 <button id="menu-btn" class="menu-btn hidden" onclick="toggleAdminMenu(event)" aria-label="選單" aria-haspopup="true" aria-expanded="false">
   <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
 </button>
-<div id="menu-panel" class="menu-panel hidden" onclick="event.stopPropagation()">
-  <button class="menu-item" onclick="adminLogout()">登出</button>
-</div>
+<div id="drawer-overlay" class="drawer-overlay" onclick="closeAdminMenu()"></div>
+<nav id="drawer" class="drawer" aria-label="店家選單" onclick="event.stopPropagation()">
+  <div class="drawer-head">雅登髮型工作室</div>
+  <button class="drawer-item on" onclick="drawerGo('admin-day-card')">店家管理</button>
+  <button class="drawer-item" onclick="drawerGo('export-card')">匯出預約紀錄</button>
+  <button class="drawer-item" onclick="drawerGo('services-card')">服務項目設定</button>
+  <div class="drawer-spacer"></div>
+  <button class="drawer-item logout" onclick="adminLogout()">登出</button>
+</nav>
 <button id="bell-btn" class="bell-btn hidden" onclick="toggleBellPanel(event)" aria-label="新預約通知">
   <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
   <span id="bell-badge" class="bell-badge hidden"></span>
@@ -324,7 +342,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <button class="big-btn" id="push-btn" onclick="togglePush()">開啟預約通知</button>
         <div class="msg" id="push-msg"></div>
       </div>
-      <div class="card">
+      <div class="card" id="admin-day-card">
         <div class="card-head">
           <h2>當日預約</h2>
           <button class="mini" id="ad-refresh-btn" onclick="loadAdminDay(true)">重新整理</button>
@@ -346,7 +364,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <div class="msg" id="bl-msg"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="export-card">
         <h2>匯出預約紀錄（Excel）</h2>
         <p class="muted">把預約紀錄下載成 Excel 可開的檔案存檔。日期都留空 = 匯出全部；只填一邊也可以。</p>
         <div class="row">
@@ -372,7 +390,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <div class="msg" id="mb-msg"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="services-card">
         <h2>服務項目管理</h2>
         <p class="muted">可自行新增、修改、刪除各分類項目（例如不同燙法）。價格留空 = 不顯示。用「上移／下移」調整客人頁的顯示順序，按下就自動儲存。</p>
         <div id="ad-services"></div>
@@ -987,7 +1005,7 @@ async function deleteBellItem(i, wrap) {
     showToast('刪除失敗，請再試一次');
   }
 }
-// ---------- 左上角選單（登出藏在裡面，只有登入後才顯示） ----------
+// ---------- 左側抽屜選單（update27：少用的功能收在 ☰ 裡，只有登入後才顯示） ----------
 function updateAdminMenuUI() {
   $('menu-btn').classList.toggle('hidden', !adminLoggedIn);
   if (!adminLoggedIn) closeAdminMenu();
@@ -995,18 +1013,27 @@ function updateAdminMenuUI() {
 function toggleAdminMenu(event) {
   if (event) event.stopPropagation();
   if (!adminLoggedIn) return;
-  const panel = $('menu-panel');
-  const opening = panel.classList.contains('hidden');
-  if (opening) closeBellPanel(); // 兩個面板不要同時開著
-  panel.classList.toggle('hidden', !opening);
-  $('menu-btn').setAttribute('aria-expanded', opening ? 'true' : 'false');
+  if ($('drawer').classList.contains('open')) { closeAdminMenu(); return; }
+  closeBellPanel(); // 抽屜與鈴鐺面板不要同時開著
+  $('drawer').classList.add('open');
+  $('drawer-overlay').classList.add('open');
+  document.body.style.overflow = 'hidden'; // 抽屜開著時底下不要捲
+  $('menu-btn').setAttribute('aria-expanded', 'true');
 }
 function closeAdminMenu() {
-  $('menu-panel').classList.add('hidden');
+  $('drawer').classList.remove('open');
+  $('drawer-overlay').classList.remove('open');
+  document.body.style.overflow = '';
   $('menu-btn').setAttribute('aria-expanded', 'false');
 }
-// 點選單外面就收起；Esc 也收起
-document.addEventListener('click', () => closeAdminMenu());
+// 抽屜選項：收起抽屜，捲到對應卡片
+function drawerGo(cardId) {
+  closeAdminMenu();
+  showTab('admin');
+  const el = $(cardId);
+  if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+}
+// Esc 收起抽屜（點右邊暗色遮罩收起在 overlay 的 onclick）
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdminMenu(); });
 function toggleBellPanel(event) {
   if (event) event.stopPropagation();
