@@ -4,8 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>雅登髮型工作室｜線上預約</title>
-<link rel="icon" href="/icon.png">
-<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png">
+<link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png">
 <meta name="apple-mobile-web-app-title" content="雅登線上預約">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b2e25">
@@ -18,11 +19,20 @@ if (new URLSearchParams(location.search).has('admin')) {
     name: '雅登線上預約', short_name: '雅登線上預約',
     start_url: '/?admin', display: 'standalone',
     background_color: '#0b2e25', theme_color: '#0b2e25',
-    icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png' }]
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+    ]
   };
   document.querySelector('link[rel="manifest"]').href =
     URL.createObjectURL(new Blob([JSON.stringify(adminManifest)], { type: 'application/manifest+json' }));
 }
+</script>
+<script>
+// 安卓安裝版（加入主畫面）不吃 Chrome 的字體放大設定，整頁會比 iPhone 小一號；
+// 標記安卓，讓下方 CSS 只放大「安卓＋安裝版」，iPhone/桌面/一般瀏覽器不動。
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 </script>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
@@ -157,6 +167,42 @@ if (new URLSearchParams(location.search).has('admin')) {
   .day-booking.open .day-booking-chevron { transform: rotate(180deg); }
   .day-booking-detail { display: none; margin-top: 10px; }
   .day-booking.open .day-booking-detail { display: block; }
+
+  /* 安卓安裝版放大（update12）：只在安卓 + standalone/fullscreen/minimal-ui 生效，
+     約放大 15% 並收窄左右留白；iPhone、桌面、安卓一般瀏覽器維持原樣。 */
+  @media (max-width: 600px) and (display-mode: standalone),
+         (max-width: 600px) and (display-mode: fullscreen),
+         (max-width: 600px) and (display-mode: minimal-ui) {
+    html.android body { font-size: 19px; }
+    html.android .wrap { padding: 14px 12px 48px; }
+    html.android header { padding: 14px 0 6px; }
+    html.android header img { width: 132px; height: 132px; }
+    html.android h1 { font-size: 34px; letter-spacing: 1px; }
+    html.android .hours { font-size: 17px; }
+    html.android .tabs { gap: 8px; }
+    html.android .tabs button { font-size: 20px; padding-top: 15px; padding-bottom: 15px; }
+    html.android .card { padding: 16px; border-radius: 18px; }
+    html.android h2 { font-size: 23px; }
+    html.android h3 { font-size: 19px; }
+    html.android label { font-size: 18px; }
+    html.android input, html.android select, html.android textarea { font-size: 18px; padding: 14px; }
+    html.android input, html.android select { height: 58px; }
+    html.android input[type="date"], html.android input[type="time"] { height: 58px; min-height: 58px; }
+    html.android .svc-grid { gap: 10px; }
+    html.android .svc { font-size: 18px; min-height: 86px; padding: 12px 6px; }
+    html.android .svc small { font-size: 14px; }
+    html.android .svc small.svc-cat { font-size: 13px; }
+    html.android .slot { font-size: 17px; min-height: 54px; padding-top: 13px; padding-bottom: 13px; }
+    html.android .big-btn { font-size: 21px; padding-top: 17px; padding-bottom: 17px; }
+    html.android .success-actions .big-btn { font-size: 19px; min-height: 60px; }
+    html.android .mini { font-size: 16px; min-height: 44px; padding: 9px 12px; }
+    html.android .my-booking-actions .mini { font-size: 17px; min-height: 52px; }
+    html.android .item .t { font-size: 19px; }
+    html.android .muted { font-size: 16px; }
+    html.android .msg { font-size: 17px; }
+    html.android .day-booking-main { font-size: 18px; }
+    html.android .day-booking-status { font-size: 15px; }
+  }
 </style>
 </head>
 <body>
