@@ -318,7 +318,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         </div>
         <div class="row">
           <input type="date" id="ad-date" onchange="loadAdminDay()">
-          <button class="mini" onclick="loadAdminDay()">重新整理</button>
+          <button class="mini" id="ad-refresh-btn" onclick="loadAdminDay(true)">重新整理</button>
         </div>
         <div id="ad-bookings" style="margin-top:14px"></div>
         <h3>店休 / 擋下時段</h3>
@@ -1266,10 +1266,19 @@ function toggleDayBooking(head) {
   const open = card.classList.toggle('open');
   head.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-async function loadAdminDay() {
+let adminDayLoading = false;
+async function loadAdminDay(manual) {
+  if (adminDayLoading) return;
+  adminDayLoading = true;
+  const btn = $('ad-refresh-btn');
+  if (manual && btn) { btn.disabled = true; btn.textContent = '更新中…'; }
   const date = $('ad-date').value || todayStr();
   try {
-    const data = await post('/api/admin', { action: 'day', date }, true);
+    // 手動重新整理至少顯示 400ms 載入狀態，按了才看得出有在更新
+    const [data] = await Promise.all([
+      post('/api/admin', { action: 'day', date }, true),
+      manual ? new Promise((r) => setTimeout(r, 400)) : Promise.resolve()
+    ]);
     const list = data.bookings;
     $('ad-bookings').innerHTML = list.length ? list.map((b) =>
       '<div class="item day-booking' + (b.status === 'done' || b.status === 'cancelled' ? ' dim' : '') + '">' +
@@ -1291,8 +1300,19 @@ async function loadAdminDay() {
       (bl.reason ? '・' + esc(bl.reason) : '') + '</span> ' +
       '<button class="mini danger" onclick="deleteBlock(\'' + bl.id + '\')">刪除</button></div>'
     ).join('') : '<p class="muted">這天沒有店休設定。</p>';
+    if (manual) {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      showToast('已更新 ✓ ' + hh + ':' + mm + ':' + ss);
+    }
   } catch (e) {
     $('ad-bookings').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+    if (manual) showToast('更新失敗，請再試一次');
+  } finally {
+    adminDayLoading = false;
+    if (btn) { btn.disabled = false; btn.textContent = '重新整理'; }
   }
 }
 // ---------- 匯出預約紀錄（CSV，Excel 直接開） ----------
