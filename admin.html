@@ -178,7 +178,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .drawer-submenu-inner { overflow: hidden; min-height: 0; }
   .drawer-subitem { display: block; width: 100%; min-height: 40px; padding: 9px 10px 9px 26px; border: 0; border-bottom: 1px solid #2a4a3d; background: rgba(0,0,0,.14); color: #e6dcc4; font-size: 15px; line-height: 1.25; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .drawer-subitem:active { background: #1c4a3a; }
-  .drawer-subitem .sub-cat { color: #a99a78; font-size: 13px; margin-left: 6px; }
+  .drawer-subitem .sub-cat { color: #a99a78; font-size: 13px; margin-right: 6px; }
   .drawer-sub-empty { padding: 9px 10px 9px 26px; color: #a99a78; font-size: 14px; }
   #ad-services .item { scroll-margin-top: 84px; transition: box-shadow .3s ease, background .3s ease; }
   #ad-services .item.jump-highlight { box-shadow: 0 0 0 2px #e8c87a; background: #1c4a3a; }
@@ -1105,7 +1105,7 @@ function renderDrawerServices() {
   if (!list || !list.length) { box.innerHTML = '<div class="drawer-sub-empty">尚無服務項目</div>'; return; }
   box.innerHTML = '<button class="drawer-subitem" onclick="drawerGo(\'services-card\')">全部服務項目</button>' +
     list.map((sv) => '<button class="drawer-subitem" data-service-id="' + esc(sv.id) + '" onclick="drawerGoService(this.dataset.serviceId)">' +
-      esc(sv.name) + (sv.category && sv.category !== sv.name ? '<span class="sub-cat">' + esc(sv.category) + '</span>' : '') + '</button>').join('');
+      (sv.category && sv.category !== sv.name ? '<span class="sub-cat">' + esc(sv.category) + '</span>' : '') + esc(sv.name) + '</button>').join('');
 }
 // 點下拉某一項：收抽屜、切店家管理、捲到該項編輯卡並短暫highlight
 async function drawerGoService(id) {
