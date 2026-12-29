@@ -435,13 +435,14 @@ function fmtDateTw(dateStr) {
   if (!m || !w) return String(dateStr || '');
   return Number(m[1]) + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + w + '）';
 }
-// 每個日期框下面補一行「2026年12月31日（星期四）」；留空（匯出選填）就不顯示
+// 日期框下面只補「（星期四）」，不重複日期（update31，Peter 核准）；留空（匯出選填）就不顯示
 function updateDateWeekdays() {
   for (const id of ['bk-date', 'ad-date', 'bl-date', 'ex-from', 'ex-to', 'mb-date']) {
     const input = $(id), label = $(id + '-weekday');
     if (!input || !label) continue;
-    label.textContent = input.value
-      ? fmtDateTw(input.value) + (id === 'bk-date' && weekdayTw(input.value) === '星期日' ? '・公休' : '')
+    const w = weekdayTw(input.value);
+    label.textContent = w
+      ? '（' + w + '）' + (id === 'bk-date' && w === '星期日' ? '・公休' : '')
       : '';
   }
 }
