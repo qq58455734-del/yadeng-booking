@@ -7,7 +7,8 @@ const { notifyAdmins } = require('./_push');
 
 // 推播內容不放客人電話；推播失敗不影響預約結果
 async function pushBooking(kind, b) {
-  const dateLabel = `${Number(b.date.slice(5, 7))}/${Number(b.date.slice(8, 10))}`;
+  const weekday = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][new Date(b.date + 'T00:00:00Z').getUTCDay()];
+  const dateLabel = `${Number(b.date.slice(5, 7))}/${Number(b.date.slice(8, 10))}（${weekday}）`;
   const who = b.nickname ? `${b.name}（${b.nickname}）` : b.name;
   try {
     await notifyAdmins({
