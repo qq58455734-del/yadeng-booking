@@ -159,7 +159,7 @@ async function checkSlot(date, startMin, durationMin, ignoreBookingId, opts) {
   // 客人不能約今天已過的時段；店家手動新增（現場客補登）傳 allowPast 放行
   if (!(opts && opts.allowPast) && isPastSlot(date, startMin)) return '這個時段已經過去了，不能預約';
   if (startMin === null || startMin < OPEN_MIN || startMin + durationMin > CLOSE_MIN) {
-    return '超出營業時間（10:00–20:00）';
+    return '超出營業時間（10:00～20:00）';
   }
   const bookings = await sb(
     `bookings?date=eq.${date}&status=eq.booked&select=id,start_time,duration_min`
