@@ -41,6 +41,8 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   h2 { font-size: 20px; margin: 0 0 12px; color: #e8c87a; }
   h3 { font-size: 17px; margin: 18px 0 8px; color: #e8c87a; }
   label { display: block; margin: 12px 0 4px; color: #cdbf9f; }
+  /* 日期框下方的星期標籤（update30）：原生日期框裡面放不了星期，框下面補一行 */
+  .date-weekday { color: #e8c87a; text-align: center; margin-top: 6px; font-size: 15px; min-height: 1.2em; }
   input, select, textarea, button { max-width: 100%; min-width: 0; font: inherit; }
   input, select, textarea {
     display: block; width: 100%; padding: 12px; font-size: 17px; border-radius: 10px;
@@ -283,6 +285,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
     <div class="card">
       <h2>2. 選擇日期與時間</h2>
       <input type="date" id="bk-date">
+      <div class="date-weekday" id="bk-date-weekday"></div>
       <div id="slots" style="margin-top:12px"></div>
     </div>
     <div class="card">
@@ -351,11 +354,13 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
           <button class="mini" id="ad-refresh-btn" onclick="loadAdminDay(true)">重新整理</button>
         </div>
         <input type="date" id="ad-date" onchange="loadAdminDay()">
+        <div class="date-weekday" id="ad-date-weekday"></div>
         <div id="ad-bookings" style="margin-top:14px"></div>
         <h3>店休 / 擋下時段</h3>
         <div id="ad-blocks"></div>
         <label>日期</label>
         <input type="date" id="bl-date">
+        <div class="date-weekday" id="bl-date-weekday"></div>
         <div class="row">
           <div><label>開始時間</label><input type="time" id="bl-start"></div>
           <div><label>結束時間</label><input type="time" id="bl-end"></div>
@@ -371,8 +376,8 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <h2>匯出預約紀錄（Excel）</h2>
         <p class="muted">把預約紀錄下載成 Excel 可開的檔案存檔。日期都留空 = 匯出全部；只填一邊也可以。</p>
         <div class="row">
-          <div><label>起始日期（選填）</label><input type="date" id="ex-from"></div>
-          <div><label>結束日期（選填）</label><input type="date" id="ex-to"></div>
+          <div><label>起始日期（選填）</label><input type="date" id="ex-from"><div class="date-weekday" id="ex-from-weekday"></div></div>
+          <div><label>結束日期（選填）</label><input type="date" id="ex-to"><div class="date-weekday" id="ex-to-weekday"></div></div>
         </div>
         <button class="big-btn" id="ex-btn" onclick="exportBookings()">匯出 Excel</button>
         <div class="msg" id="ex-msg"></div>
@@ -383,7 +388,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <label>服務</label>
         <select id="mb-service"></select>
         <div class="row">
-          <div><label>日期</label><input type="date" id="mb-date"></div>
+          <div><label>日期</label><input type="date" id="mb-date"><div class="date-weekday" id="mb-date-weekday"></div></div>
           <div><label>時間</label><input type="time" id="mb-time" step="1800"></div>
         </div>
         <label>姓名</label><input id="mb-name">
@@ -463,6 +468,30 @@ function showToast(text) {
 function todayStr() {
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// 日期加星期（update30）：用年月日數字在本地組 Date，不用字串直接 parse，避免時區差一天
+function weekdayTw(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return '';
+  return ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+}
+function fmtDateTw(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  const w = weekdayTw(dateStr);
+  if (!m || !w) return String(dateStr || '');
+  return Number(m[1]) + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + w + '）';
+}
+// 每個日期框下面補一行「2026年12月31日（星期四）」；留空（匯出選填）就不顯示
+function updateDateWeekdays() {
+  for (const id of ['bk-date', 'ad-date', 'bl-date', 'ex-from', 'ex-to', 'mb-date']) {
+    const input = $(id), label = $(id + '-weekday');
+    if (!input || !label) continue;
+    label.textContent = input.value
+      ? fmtDateTw(input.value) + (id === 'bk-date' && weekdayTw(input.value) === '星期日' ? '・公休' : '')
+      : '';
+  }
 }
 function fmtDur(min) {
   if (min < 60) return min + ' 分鐘';
@@ -576,7 +605,7 @@ async function submitBooking() {
     $('bk-cancel-current').disabled = false;
     $('bk-success').classList.remove('hidden');
     $('bk-code').textContent = b.code;
-    $('bk-detail').textContent = b.date + ' ' + b.start_time + '・' + b.service_name + '（約 ' + fmtDur(b.duration_min) + '）';
+    $('bk-detail').textContent = fmtDateTw(b.date) + ' ' + b.start_time + '・' + b.service_name + '（約 ' + fmtDur(b.duration_min) + '）';
     rememberCustomer();
     rememberBooking({ ...b, phone, nickname: $('bk-nickname').value.trim(), status: 'booked' });
     selTime = null;
@@ -661,7 +690,7 @@ function prefillCustomer() {
 }
 function bookingItemHtml(b, cancelOnclick, extraHtml) {
   let html = '<div class="item"><div class="t">' + esc(b.service_name) + '</div>' +
-    '<div>' + esc(b.date) + ' ' + esc(b.start_time) + '（約 ' + fmtDur(b.duration_min) + '）</div>' +
+    '<div>' + esc(fmtDateTw(b.date)) + ' ' + esc(b.start_time) + '（約 ' + fmtDur(b.duration_min) + '）</div>' +
     '<div class="muted">' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') +
     '・代碼 ' + esc(b.code) + '</div>' +
     '<div class="status-' + b.status + '">' + (STATUS_TW[b.status] || b.status) + '</div>';
@@ -903,7 +932,7 @@ function renderBellList(force) {
     '<button class="item bell-item' + (b.status === 'cancelled' ? ' cancelled' : '') + '" data-date="' + esc(b.date) + '">' +
     '<div class="t">' + (b.bell_unread ? '<span class="bell-new-tag">新</span>' : '') +
     (b.status === 'cancelled' ? '<span class="bell-cancel-tag">已取消</span>' : (b.status && b.status !== 'booked' ? '<span class="bell-cancel-tag">' + esc(STATUS_TW[b.status] || b.status) + '</span>' : '')) +
-    esc(b.date) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
+    esc(fmtDateTw(b.date)) + ' ' + esc(b.start_time) + ' ' + esc(b.service_name) + '</div>' +
     '<div>' + esc(b.name) + (b.nickname ? '（' + esc(b.nickname) + '）' : '') + '・' + esc(b.phone) + '</div>' +
     '<div class="muted">代碼 ' + esc(b.code) + '・約 ' + fmtDur(b.duration_min) + '・點一下看當日預約，往左滑刪除</div></button></div>'
   ).join('') : '<p class="muted" style="margin:0">目前沒有通知記錄。</p>';
@@ -1064,6 +1093,7 @@ function goBellBooking(date) {
   $('tab-admin').classList.remove('hidden');
   showTab('admin');
   $('ad-date').value = date;
+  updateDateWeekdays();
   loadAdminDay();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1325,6 +1355,7 @@ function loadAdminAll() {
   if (!$('ad-date').value) $('ad-date').value = todayStr();
   if (!$('bl-date').value) $('bl-date').value = todayStr();
   if (!$('mb-date').value) $('mb-date').value = todayStr();
+  updateDateWeekdays();
   loadAdminDay();
   loadAdminServices();
 }
@@ -1335,6 +1366,7 @@ function toggleDayBooking(head) {
 }
 let adminDayLoading = false;
 async function loadAdminDay(manual) {
+  updateDateWeekdays();
   if (adminDayLoading) return;
   adminDayLoading = true;
   const btn = $('ad-refresh-btn');
@@ -1354,7 +1386,7 @@ async function loadAdminDay(manual) {
       '<span class="day-booking-status status-' + b.status + '">' + (STATUS_TW[b.status] || b.status) + '</span>' +
       '<span class="day-booking-chevron">▾</span></div>' +
       '<div class="day-booking-detail">' +
-      '<div class="muted">約 ' + fmtDur(b.duration_min) + '・' + esc(b.phone) + '・代碼 ' + esc(b.code) + '</div>' +
+      '<div class="muted">' + esc(fmtDateTw(b.date || date)) + '・約 ' + fmtDur(b.duration_min) + '・' + esc(b.phone) + '・代碼 ' + esc(b.code) + '</div>' +
       '<div class="status-btns">' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'done\')">完成</button>' +
       '<button class="mini" onclick="setStatus(\'' + b.id + '\',\'no_show\')">未到</button>' +
@@ -1363,7 +1395,7 @@ async function loadAdminDay(manual) {
       '</div></div></div>'
     ).join('') : '<p class="muted">這天還沒有預約。</p>';
     $('ad-blocks').innerHTML = data.blocks.length ? data.blocks.map((bl) =>
-      '<div class="item block-item"><span>' + (bl.start_time ? esc(bl.start_time) + '～' + esc(bl.end_time) : '整天店休') +
+      '<div class="item block-item"><span>' + esc(fmtDateTw(bl.date || date)) + '<br>' + (bl.start_time ? esc(bl.start_time) + '～' + esc(bl.end_time) : '整天店休') +
       (bl.reason ? '・' + esc(bl.reason) : '') + '</span> ' +
       '<button class="mini danger" onclick="deleteBlock(\'' + bl.id + '\')">刪除</button></div>'
     ).join('') : '<p class="muted">這天沒有店休設定。</p>';
@@ -1455,6 +1487,7 @@ async function addBlock() {
     msg('bl-msg', '已新增', true);
     showToast('已儲存 ✓');
     $('ad-date').value = $('bl-date').value;
+    updateDateWeekdays();
     loadAdminDay();
   } catch (e) { msg('bl-msg', e.message); }
 }
@@ -1485,6 +1518,7 @@ async function manualBooking() {
     markBellSeen([data.booking]);
     showToast('已儲存 ✓');
     $('ad-date').value = $('mb-date').value;
+    updateDateWeekdays();
     loadAdminDay();
   } catch (e) { msg('mb-msg', e.message); }
 }
@@ -1588,6 +1622,11 @@ async function deleteService(id, name) {
 $('bk-date').min = todayStr();
 $('bk-date').value = todayStr();
 $('bk-date').addEventListener('change', loadSlots);
+for (const id of ['bk-date', 'ad-date', 'bl-date', 'ex-from', 'ex-to', 'mb-date']) {
+  $(id).addEventListener('change', updateDateWeekdays);
+  $(id).addEventListener('input', updateDateWeekdays);
+}
+updateDateWeekdays();
 prefillCustomer();
 for (const id of ['bk-name', 'bk-phone', 'bk-nickname']) $(id).addEventListener('change', rememberCustomer);
 loadServices().then(loadSlots);
