@@ -168,8 +168,22 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .drawer-item.on { color: #e8c87a; font-weight: bold; }
   .drawer-spacer { flex: 1 1 auto; }
   .drawer-item.logout { border-bottom: 0; border-top: 1px solid #3a5a4d; color: #cdbf9f; }
+  /* 抽屜下拉子選單（update34，先備好）：之後新增子選單比照 .drawer-group 結構往下疊 */
+  .drawer { overflow-y: auto; }
+  .drawer-parent { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .drawer-caret { color: #e8c87a; font-size: 14px; transition: transform .25s ease; }
+  .drawer-group.open .drawer-caret { transform: rotate(180deg); }
+  .drawer-submenu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+  .drawer-group.open .drawer-submenu { grid-template-rows: 1fr; }
+  .drawer-submenu-inner { overflow: hidden; min-height: 0; }
+  .drawer-subitem { display: block; width: 100%; min-height: 40px; padding: 9px 10px 9px 26px; border: 0; border-bottom: 1px solid #2a4a3d; background: rgba(0,0,0,.14); color: #e6dcc4; font-size: 15px; line-height: 1.25; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .drawer-subitem:active { background: #1c4a3a; }
+  .drawer-subitem .sub-cat { color: #a99a78; font-size: 13px; margin-left: 6px; }
+  .drawer-sub-empty { padding: 9px 10px 9px 26px; color: #a99a78; font-size: 14px; }
+  #ad-services .item { scroll-margin-top: 84px; transition: box-shadow .3s ease, background .3s ease; }
+  #ad-services .item.jump-highlight { box-shadow: 0 0 0 2px #e8c87a; background: #1c4a3a; }
   @media (prefers-reduced-motion: reduce) {
-    .drawer, .drawer-overlay { transition: none; }
+    .drawer, .drawer-overlay, .drawer-submenu, .drawer-caret { transition: none; }
   }
   .bell-item { display: block; width: 100%; text-align: left; color: #f3ead8; cursor: pointer; }
   /* 清除記錄移到面板底部整寬一顆（update20）：右上角只留關閉，不再兩顆擠在一起、左邊留大空格 */
@@ -257,7 +271,10 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   <button class="drawer-item on" onclick="drawerGo('admin-day-card')">店家管理</button>
   <button class="drawer-item" onclick="drawerGo('manual-card')">手動新增預約</button>
   <button class="drawer-item" onclick="drawerGo('export-card')">匯出預約紀錄</button>
-  <button class="drawer-item" onclick="drawerGo('services-card')">服務項目設定</button>
+  <div class="drawer-group" data-drawer-group="services">
+    <button class="drawer-item drawer-parent" aria-expanded="false" onclick="toggleDrawerSubmenu('services')"><span>服務項目設定</span><span class="drawer-caret" aria-hidden="true">▾</span></button>
+    <div class="drawer-submenu"><div class="drawer-submenu-inner" id="drawer-services-list"></div></div>
+  </div>
   <div class="drawer-spacer"></div>
   <button class="drawer-item logout" onclick="adminLogout()">登出</button>
 </nav>
@@ -272,7 +289,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
 </div>
 <div class="wrap">
   <header>
-    <img src="/icon.png" alt="雅登髮型工作室">
+    <img src="/logo-lipstick.jpg" alt="雅登髮型工作室">
     <h1>雅登髮型工作室</h1>
     <p class="hours">週一至週六 10:00～20:00 ・ 週日公休</p>
   </header>
@@ -1071,6 +1088,38 @@ function drawerGo(cardId) {
   const el = $(cardId);
   if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }
+// 抽屜下拉子選單（update34）：通用開合，之後其他項目要加子選單比照 data-drawer-group
+function toggleDrawerSubmenu(name) {
+  const group = document.querySelector('[data-drawer-group="' + name + '"]');
+  if (!group) return;
+  if (name === 'services') renderDrawerServices();
+  const open = group.classList.toggle('open');
+  const btn = group.querySelector('.drawer-parent');
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+// 服務下拉清單：跟著目前服務項目（名稱/順序）自動變，間隔縮小一眼看完
+function renderDrawerServices() {
+  const list = (adminServices && adminServices.length) ? adminServices : services;
+  const box = $('drawer-services-list');
+  if (!box) return;
+  if (!list || !list.length) { box.innerHTML = '<div class="drawer-sub-empty">尚無服務項目</div>'; return; }
+  box.innerHTML = '<button class="drawer-subitem" onclick="drawerGo(\'services-card\')">全部服務項目</button>' +
+    list.map((sv) => '<button class="drawer-subitem" data-service-id="' + esc(sv.id) + '" onclick="drawerGoService(this.dataset.serviceId)">' +
+      esc(sv.name) + (sv.category && sv.category !== sv.name ? '<span class="sub-cat">' + esc(sv.category) + '</span>' : '') + '</button>').join('');
+}
+// 點下拉某一項：收抽屜、切店家管理、捲到該項編輯卡並短暫highlight
+async function drawerGoService(id) {
+  closeAdminMenu();
+  showTab('admin');
+  if (!$('service-item-' + id)) { try { await loadAdminServices(); } catch (e) {} }
+  const el = $('service-item-' + id) || $('services-card');
+  if (!el) return;
+  setTimeout(() => {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.add('jump-highlight');
+    setTimeout(() => el.classList.remove('jump-highlight'), 1600);
+  }, 60);
+}
 // Esc 收起抽屜（點右邊暗色遮罩收起在 overlay 的 onclick）
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAdminMenu(); });
 function toggleBellPanel(event) {
@@ -1538,8 +1587,9 @@ async function loadAdminServices() {
   }
 }
 function renderAdminServices() {
+  renderDrawerServices();
   $('ad-services').innerHTML = adminServices.map((s, i) =>
-    '<div class="item">' +
+    '<div class="item" id="service-item-' + esc(s.id) + '">' +
     '<div class="sort-row"><span class="sort-pos">第 ' + (i + 1) + ' 個</span>' +
     '<button class="mini" onclick="moveService(' + i + ',-1)"' + (i === 0 ? ' disabled' : '') + '>↑ 上移</button>' +
     '<button class="mini" onclick="moveService(' + i + ',1)"' + (i === adminServices.length - 1 ? ' disabled' : '') + '>↓ 下移</button></div>' +
