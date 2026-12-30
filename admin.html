@@ -1560,7 +1560,14 @@ function renderServiceOptions() {
 }
 async function manualBooking() {
   try {
+    let excludeEndpoint = null;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) excludeEndpoint = sub.endpoint;
+    } catch (e) {}
     const data = await post('/api/admin', {
+      exclude_endpoint: excludeEndpoint,
       action: 'manualBooking',
       service_id: $('mb-service').value,
       date: $('mb-date').value,
