@@ -112,7 +112,7 @@ async function sendOne(subscription, payloadObj, keys) {
 
 // 通知所有已訂閱的管理員裝置；payload 不放客人電話。
 // 任何失敗都吞掉（回傳統計），預約流程不能因為推播壞掉而失敗。
-async function notifyAdmins(payloadObj) {
+async function notifyAdmins(payloadObj, excludeEndpoint) {
   const keys = vapidKeys();
   if (!keys) return { skipped: 'no-vapid' };
   let subs;
@@ -121,6 +121,7 @@ async function notifyAdmins(payloadObj) {
   } catch (e) {
     return { skipped: 'no-table' }; // SQL 還沒跑時安靜跳過
   }
+  if (excludeEndpoint) subs = subs.filter((row) => row.endpoint !== excludeEndpoint);
   if (!subs || !subs.length) return { sent: 0 };
   let sent = 0;
   await Promise.allSettled(subs.map(async (row) => {

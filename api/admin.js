@@ -2,6 +2,7 @@
 const {
   sb, isAdmin, requireAdmin, toMin, toTime, validDate, todayTaipei, insertBooking, checkSlot, sendError,
 } = require('./_lib');
+const { notifyAdmins } = require('./_push');
 
 
 // 管理密碼防猜（best effort，記憶體內）：同一 IP 錯 3 次鎖 15 分鐘
@@ -199,6 +200,14 @@ module.exports = async (req, res) => {
         nickname: nickname ? String(nickname).trim() : null,
         status: 'booked',
       });
+      const weekday = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'][new Date(booking.date + 'T00:00:00Z').getUTCDay()];
+      const who = booking.nickname ? `${booking.name}（${booking.nickname}）` : booking.name;
+      await notifyAdmins({
+        title: '雅登：新預約（手動新增）',
+        body: `${Number(booking.date.slice(5,7))}/${Number(booking.date.slice(8,10))}（${weekday}） ${booking.start_time} ${booking.service_name}・${who}・代碼 ${booking.code}`,
+        url: '/admin.html',
+        tag: `booking-${booking.id || booking.code}-manual`,
+      }, body.exclude_endpoint || null).catch(() => {});
       return res.status(200).json({ booking });
     }
 
