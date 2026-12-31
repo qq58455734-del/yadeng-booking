@@ -207,7 +207,7 @@ module.exports = async (req, res) => {
         body: `${Number(booking.date.slice(5,7))}/${Number(booking.date.slice(8,10))}（${weekday}） ${booking.start_time} ${booking.service_name}・${who}・代碼 ${booking.code}`,
         url: '/admin.html',
         tag: `booking-${booking.id || booking.code}-manual`,
-      }, body.exclude_endpoint || null).catch(() => {});
+      }, null).catch(() => {});
       return res.status(200).json({ booking });
     }
 

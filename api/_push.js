@@ -139,4 +139,11 @@ async function notifyAdmins(payloadObj, excludeEndpoint) {
   return { sent, total: subs.length };
 }
 
-module.exports = { notifyAdmins, vapidKeys, _test: { encryptPayload, vapidJwt, b64url, fromB64url } };
+// 送推播給單一訂閱（客人提醒用）；回傳 HTTP status，沒金鑰回 0
+async function sendPushTo(subscription, payloadObj) {
+  const keys = vapidKeys();
+  if (!keys) return 0;
+  return sendOne(subscription, payloadObj, keys);
+}
+
+module.exports = { notifyAdmins, sendPushTo, vapidKeys, _test: { encryptPayload, vapidJwt, b64url, fromB64url } };

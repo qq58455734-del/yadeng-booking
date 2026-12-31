@@ -3,7 +3,7 @@ const {
   sb, toMin, toTime, overlaps, isSunday, validDate, insertBooking, normalizeCode, checkSlot, sendError, isPastSlot,
   OPEN_MIN, CLOSE_MIN,
 } = require('./_lib');
-const { notifyAdmins } = require('./_push');
+const { notifyAdmins, vapidKeys } = require('./_push');
 
 // 推播內容不放客人電話；推播失敗不影響預約結果
 async function pushBooking(kind, b) {
@@ -122,9 +122,47 @@ module.exports = async (req, res) => {
             body: { status: 'cancelled' },
           });
           b.status = 'cancelled';
+          await sb(`customer_push?booking_id=eq.${b.id}`, { method: 'DELETE' }).catch(() => {});
           await pushBooking('cancelled', b);
         }
         return res.status(200).json({ booking: b });
+      }
+
+      if (action === 'remindPublicKey') {
+        const keys = vapidKeys();
+        if (!keys) return res.status(500).json({ error: '尚未設定推播金鑰' });
+        return res.status(200).json({ publicKey: keys.pub });
+      }
+
+      // 客人開啟預約提醒：訂閱綁這筆預約（電話+代碼驗證），存 customer_push
+      if (action === 'subscribeReminder') {
+        const { phone, code, subscription } = body;
+        if (!phone || !code || !subscription || typeof subscription.endpoint !== 'string'
+          || !subscription.keys || !subscription.keys.p256dh || !subscription.keys.auth) {
+          return res.status(400).json({ error: '訂閱資料不正確' });
+        }
+        let url;
+        try { url = new URL(subscription.endpoint); } catch { return res.status(400).json({ error: '訂閱資料不正確' }); }
+        if (url.protocol !== 'https:') return res.status(400).json({ error: '訂閱資料不正確' });
+        const rows = await sb(
+          `bookings?phone=eq.${encodeURIComponent(String(phone).trim())}` +
+          `&code=eq.${encodeURIComponent(normalizeCode(code))}&status=eq.booked&select=id,code`
+        );
+        if (!rows.length) return res.status(404).json({ error: '找不到這筆待服務預約' });
+        const b = rows[0];
+        await sb('customer_push?on_conflict=booking_id,endpoint', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+          body: {
+            booking_id: b.id,
+            phone: String(phone).trim(),
+            code: b.code,
+            endpoint: subscription.endpoint,
+            p256dh: subscription.keys.p256dh,
+            auth: subscription.keys.auth,
+          },
+        });
+        return res.status(200).json({ ok: true });
       }
 
       return res.status(400).json({ error: '未知操作' });
