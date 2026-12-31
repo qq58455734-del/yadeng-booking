@@ -28,9 +28,13 @@ self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
   const title = data.title || '雅登：新預約';
+  const isReminder = String(data.tag || '').startsWith('remind-');
   event.waitUntil((async () => {
-    const count = (await getBadgeCount()) + 1;
-    await setBadgeCount(count);
+    // 客人預約提醒不加店家管理紅圈；只有新預約/取消才加
+    if (!isReminder) {
+      const count = (await getBadgeCount()) + 1;
+      await setBadgeCount(count);
+    }
     await self.registration.showNotification(title, {
       body: data.body || '有新的預約，請打開店家管理查看',
       icon: '/icon.png',
@@ -48,7 +52,8 @@ self.addEventListener('notificationclick', (event) => {
     await setBadgeCount(0);
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
-      if (client.url.includes('/admin') && 'focus' in client) {
+      const wantAdmin = url.includes('/admin');
+      if ((wantAdmin ? client.url.includes('/admin') : !client.url.includes('/admin')) && 'focus' in client) {
         await client.focus();
         client.postMessage({ type: 'yadeng-clear-badge' });
         return;
