@@ -148,11 +148,11 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   .bell-panel { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 76px); right: 14px; z-index: 9000; width: min(370px, calc(100vw - 28px)); max-height: min(72vh, 580px); overflow-y: auto; background: #123a2f; border: 1px solid #e8c87a; border-radius: 16px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   .bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .bell-head h2 { margin: 0; }
-  /* 當日預約卡片標題列（update23，Peter 核准示意圖）：重新整理在標題右手邊同一排，
-     日期框整條寬在下面，預約清單再下面；登出已藏進左上角 ☰ 選單（update22） */
+  /* 當日預約卡片標題列：農曆在標題右手邊同一排（update40，取代重新整理按鈕，
+     選日期本來就會自動載入）；日期框整條寬在下面，預約清單再下面 */
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .card-head h2 { margin: 0; min-width: 0; }
-  .card-head .mini { flex: none; min-height: 44px; padding: 9px 16px; }
+  .card-head .lunar-date { flex: none; color: #e8c87a; font-size: 16px; white-space: nowrap; }
   #ad-date { display: block; width: 100%; }
   /* 左上角選單（只有店家登入後才顯示）：登出很少用，藏進 ☰ 選單，不佔畫面、不怕誤按 */
   .menu-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 14px); left: 14px; z-index: 9000; width: 52px; height: 52px; border-radius: 50%; border: 1px solid #e8c87a; background: #123a2f; color: #e8c87a; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.45); -webkit-tap-highlight-color: transparent; }
@@ -375,7 +375,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
       <div class="card" id="admin-day-card">
         <div class="card-head">
           <h2>當日預約<span class="date-weekday" id="ad-date-weekday"></span></h2>
-          <button class="mini" id="ad-refresh-btn" onclick="loadAdminDay(true)">重新整理</button>
+          <span class="lunar-date" id="ad-lunar-date"></span>
         </div>
         <input type="date" id="ad-date" onchange="loadAdminDay()">
         <div id="ad-bookings" style="margin-top:14px"></div>
@@ -505,6 +505,26 @@ function fmtDateTw(dateStr) {
   if (!m || !w) return String(dateStr || '');
   return Number(m[1]) + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + w + '）';
 }
+// 農曆（update40）：Intl 中曆曆法換算，月份含正月/冬月/臘月/閏月，日用中文數字（初一、十三、廿四、三十）
+function lunarTw(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('zh-Hant-u-ca-chinese', { month: 'long', day: 'numeric' }).formatToParts(d);
+    const month = (parts.find((p) => p.type === 'month') || {}).value || '';
+    const day = Number((parts.find((p) => p.type === 'day') || {}).value);
+    if (!month || !day) return '';
+    const num = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const dayTw = day <= 10 ? '初' + (day === 10 ? '十' : num[day])
+      : day < 20 ? '十' + num[day - 10]
+      : day === 20 ? '二十'
+      : day < 30 ? '廿' + num[day - 20]
+      : '三十';
+    return '農曆' + month + dayTw;
+  } catch (e) { return ''; }
+}
 // 日期標籤右手邊補「（星期四）」同一行（update33，Peter 核准），不重複日期；留空（匯出選填）就不顯示
 function updateDateWeekdays() {
   for (const id of ['bk-date', 'ad-date', 'bl-date', 'ex-from', 'ex-to', 'mb-date']) {
@@ -515,6 +535,9 @@ function updateDateWeekdays() {
       ? '（' + w + '）' + (id === 'bk-date' && w === '星期日' ? '・公休' : '')
       : '';
   }
+  // 當日預約標題右邊農曆，跟著所選日期走（沒選就用今天，和 loadAdminDay 一致）
+  const adDate = $('ad-date'), lunar = $('ad-lunar-date');
+  if (adDate && lunar) lunar.textContent = lunarTw(adDate.value || todayStr());
 }
 function fmtDur(min) {
   if (min < 60) return min + ' 分鐘';
@@ -1420,19 +1443,13 @@ function toggleDayBooking(head) {
   head.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 let adminDayLoading = false;
-async function loadAdminDay(manual) {
+async function loadAdminDay() {
   updateDateWeekdays();
   if (adminDayLoading) return;
   adminDayLoading = true;
-  const btn = $('ad-refresh-btn');
-  if (manual && btn) { btn.disabled = true; btn.textContent = '更新中…'; }
   const date = $('ad-date').value || todayStr();
   try {
-    // 手動重新整理至少顯示 400ms 載入狀態，按了才看得出有在更新
-    const [data] = await Promise.all([
-      post('/api/admin', { action: 'day', date }, true),
-      manual ? new Promise((r) => setTimeout(r, 400)) : Promise.resolve()
-    ]);
+    const data = await post('/api/admin', { action: 'day', date }, true);
     const list = data.bookings;
     $('ad-bookings').innerHTML = list.length ? list.map((b) =>
       '<div class="item day-booking' + (b.status === 'done' || b.status === 'cancelled' ? ' dim' : '') + '">' +
@@ -1454,19 +1471,10 @@ async function loadAdminDay(manual) {
       (bl.reason ? '・' + esc(bl.reason) : '') + '</span> ' +
       '<button class="mini danger" onclick="deleteBlock(\'' + bl.id + '\')">刪除</button></div>'
     ).join('') : '<p class="muted">這天沒有店休設定。</p>';
-    if (manual) {
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const ss = String(now.getSeconds()).padStart(2, '0');
-      showToast('已更新 ✓ ' + hh + ':' + mm + ':' + ss);
-    }
   } catch (e) {
     $('ad-bookings').innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
-    if (manual) showToast('更新失敗，請再試一次');
   } finally {
     adminDayLoading = false;
-    if (btn) { btn.disabled = false; btn.textContent = '重新整理'; }
   }
 }
 // ---------- 匯出預約紀錄（CSV，Excel 直接開） ----------
