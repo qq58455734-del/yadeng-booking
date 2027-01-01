@@ -59,6 +59,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
   /* 星期標籤（update33，Peter 核准）：放在日期標籤右手邊同一行，如「日期（星期二）」，
      不再放日期框下面多一行，並排的兩個框因此完全對齊 */
   .date-weekday { color: #e8c87a; margin-left: 4px; font-size: .92em; white-space: nowrap; }
+  .lunar-date { color: #e8c87a; margin-left: 8px; font-size: .92em; white-space: nowrap; }
   .field-row > div > label.date-label-sm { font-size: 15px; }
   input, select, textarea, button { max-width: 100%; min-width: 0; font: inherit; }
   input, select, textarea {
@@ -247,7 +248,7 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
     </div>
     <div class="card">
       <h2>2. 選擇日期與時間</h2>
-      <label>日期<span class="date-weekday" id="bk-date-weekday"></span></label>
+      <label>日期<span class="date-weekday" id="bk-date-weekday"></span><span class="lunar-date" id="bk-lunar-date"></span></label>
       <input type="date" id="bk-date">
       <div id="slots" style="margin-top:12px"></div>
     </div>
@@ -442,6 +443,26 @@ function fmtDateTw(dateStr) {
   if (!m || !w) return String(dateStr || '');
   return Number(m[1]) + '年' + Number(m[2]) + '月' + Number(m[3]) + '日（' + w + '）';
 }
+// 農曆（update41）：Intl 中曆曆法換算，月份含正月/冬月/臘月/閏月，日用中文數字（初一、十三、廿四、三十）
+function lunarTw(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('zh-Hant-u-ca-chinese', { month: 'long', day: 'numeric' }).formatToParts(d);
+    const month = (parts.find((p) => p.type === 'month') || {}).value || '';
+    const day = Number((parts.find((p) => p.type === 'day') || {}).value);
+    if (!month || !day) return '';
+    const num = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const dayTw = day <= 10 ? '初' + (day === 10 ? '十' : num[day])
+      : day < 20 ? '十' + num[day - 10]
+      : day === 20 ? '二十'
+      : day < 30 ? '廿' + num[day - 20]
+      : '三十';
+    return '農曆' + month + dayTw;
+  } catch (e) { return ''; }
+}
 // 日期標籤右手邊補「（星期四）」同一行（update33，Peter 核准），不重複日期；留空（匯出選填）就不顯示
 function updateDateWeekdays() {
   for (const id of ['bk-date', 'ad-date', 'bl-date', 'ex-from', 'ex-to', 'mb-date']) {
@@ -452,6 +473,8 @@ function updateDateWeekdays() {
       ? '（' + w + '）' + (id === 'bk-date' && w === '星期日' ? '・公休' : '')
       : '';
   }
+  const bkDate = $('bk-date'), bkLunar = $('bk-lunar-date');
+  if (bkDate && bkLunar) bkLunar.textContent = lunarTw(bkDate.value || todayStr());
 }
 function fmtDur(min) {
   if (min < 60) return min + ' 分鐘';
