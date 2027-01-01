@@ -266,6 +266,8 @@ if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add
         <div class="code" id="bk-code"></div>
         <p class="muted" style="text-align:center" id="bk-detail"></p>
         <p class="muted" style="text-align:center" id="bk-success-note">時間沒問題請按「確認完成」；臨時不能來，可直接取消這筆預約。預約已記在這支手機，之後點「我的預約」直接看。</p>
+        <button class="big-btn" id="bk-remind-btn" onclick="enableReminder(lastBooking)">🔔 開啟預約提醒（前一天晚上＋前 1 小時）</button>
+        <p class="muted" style="text-align:center" id="bk-remind-note">iPhone 請先把本頁加入主畫面，再從主畫面圖示打開預約，才能收到提醒。</p>
         <div class="success-actions" id="bk-success-actions">
           <button class="big-btn" id="bk-confirm-done" onclick="confirmBookingDone()">確認完成</button>
           <button class="big-btn cancel-btn" id="bk-cancel-current" onclick="cancelCurrentBooking()">取消這筆預約</button>
@@ -559,6 +561,8 @@ async function submitBooking() {
     $('bk-success-title').textContent = '預約完成！您的預約代碼';
     $('bk-success-note').textContent = '時間沒問題請按「確認完成」；臨時不能來，可直接取消這筆預約。預約已記在這支手機，之後點「我的預約」直接看。';
     $('bk-success-actions').classList.remove('hidden');
+    $('bk-remind-btn').classList.remove('hidden'); $('bk-remind-note').classList.remove('hidden');
+    $('bk-remind-btn').disabled = false; $('bk-remind-btn').textContent = '🔔 開啟預約提醒（前一天晚上＋前 1 小時）';
     $('bk-confirm-done').disabled = false;
     $('bk-cancel-current').disabled = false;
     $('bk-success').classList.remove('hidden');
@@ -572,6 +576,53 @@ async function submitBooking() {
     msg('bk-msg', e.message);
   } finally {
     btn.disabled = false;
+  }
+}
+
+// ---------- 客人預約提醒推播 ----------
+function urlB64ToUint8(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function enableReminder(booking) {
+  try {
+    if (!booking || !booking.phone || !booking.code) throw new Error('找不到這筆預約');
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      throw new Error('這台裝置不支援推播提醒');
+    }
+    const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if (isIOS && !standalone) {
+      alert('iPhone 要先加入主畫面才能收到提醒：\n1. 點 Safari 下方分享圖示\n2. 選「加入主畫面」\n3. 從主畫面圖示打開，再到「我的預約」按「開啟提醒」');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('沒有允許通知，所以還沒開啟提醒');
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const data = await post('/api/public', { action: 'remindPublicKey' });
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8(data.publicKey),
+      });
+    }
+    await post('/api/public', {
+      action: 'subscribeReminder', phone: booking.phone, code: booking.code,
+      subscription: sub.toJSON(),
+    });
+    showToast('提醒已開啟 ✓ 前一天晚上和前 1 小時會通知您');
+    const btn = $('bk-remind-btn');
+    if (btn && lastBooking && booking.code === lastBooking.code) {
+      btn.disabled = true; btn.textContent = '🔔 預約提醒已開啟 ✓';
+    }
+  } catch (e) {
+    alert(e.message);
   }
 }
 
@@ -592,6 +643,7 @@ async function cancelCurrentBooking() {
     $('bk-success-title').textContent = '這筆預約已取消';
     $('bk-success-note').textContent = '取消完成，時段已釋出。如需改時間，請重新選擇服務與時段預約。';
     $('bk-success-actions').classList.add('hidden');
+    $('bk-remind-btn').classList.add('hidden'); $('bk-remind-note').classList.add('hidden');
     lastBooking = null;
     showToast('已取消 ✓');
     loadSlots();
@@ -665,6 +717,7 @@ function renderRememberedBookings() {
   saveMyBookings(list);
   $('my-remembered').innerHTML = list.length
     ? list.map((b, i) => bookingItemHtml(b, 'cancelRememberedBooking(' + i + ')',
+        '<button class="mini" onclick="enableReminder(loadMyBookings()[' + i + '])">🔔 開啟提醒</button>' +
         '<button class="mini" onclick="forgetRememberedBooking(' + i + ')">移除記錄</button>')).join('')
     : '<p class="muted">這支手機還沒有預約記錄。預約完成後會自動記在這裡。</p>';
 }
