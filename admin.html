@@ -1316,7 +1316,7 @@ async function refreshPushStatus() {
     return;
   }
   try {
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
     const sub = await reg.pushManager.getSubscription();
     if (sub && Notification.permission === 'granted') {
       statusEl.textContent = '預約通知：已開啟 ✓';
@@ -1342,7 +1342,7 @@ async function togglePush() {
     if (!isStandaloneApp()) {
       throw new Error('請先加入主畫面，再從主畫面圖示打開店家管理，然後按這個按鈕');
     }
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
     await navigator.serviceWorker.ready;
     const existing = await reg.pushManager.getSubscription();
     if (existing && Notification.permission === 'granted') {
@@ -1713,6 +1713,23 @@ prefillCustomer();
 for (const id of ['bk-name', 'bk-phone', 'bk-nickname']) $(id).addEventListener('change', rememberCustomer);
 loadServices().then(loadSlots);
 openAdmin(); // admin.html 一打開就進店家管理（有記住密碼會自動登入）
+</script>
+<script>
+// update43：主動檢查新版 Service Worker，新版接手後自動重載一次拿最新頁面
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    try {
+      if (sessionStorage.getItem('yadeng-sw-reloaded')) return;
+      sessionStorage.setItem('yadeng-sw-reloaded', '1');
+    } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .then((reg) => reg.update())
+    .catch(() => {});
+}
 </script>
 </body>
 </html>

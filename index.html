@@ -636,7 +636,7 @@ async function enableReminder(booking) {
     }
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') throw new Error('沒有允許通知，所以還沒開啟提醒');
-    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
     await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
@@ -1359,5 +1359,22 @@ if (HAS_ADMIN_QUERY) {
   window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
 </script>
 <script defer src="/_vercel/insights/script.js"></script>
+<script>
+// update43：主動檢查新版 Service Worker，新版接手後自動重載一次拿最新頁面
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    try {
+      if (sessionStorage.getItem('yadeng-sw-reloaded')) return;
+      sessionStorage.setItem('yadeng-sw-reloaded', '1');
+    } catch (e) {}
+    location.reload();
+  });
+  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .then((reg) => reg.update())
+    .catch(() => {});
+}
+</script>
 </body>
 </html>

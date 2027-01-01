@@ -1,5 +1,6 @@
 // 雅登店家管理 Service Worker：收推播、顯示通知、主畫面圖示紅圈數字（徽章）
-// 不做快取（沒有 fetch 處理），頁面永遠抓最新版，不會卡舊版。
+// update43：HTML network-first（no-store），主畫面 App 不卡舊版；推播/徽章邏輯不變。
+const SW_VERSION = 'update43';
 const BADGE_CACHE = 'yadeng-badge-count';
 
 async function getBadgeCount() {
@@ -23,6 +24,26 @@ async function setBadgeCount(n) {
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
+
+
+// 頁面（HTML）永遠先抓網路最新版，繞過 iPhone 主畫面 App 的舊頁面快取；
+// API 與其他請求不攔截。抓不到網路時退回一般 fetch（瀏覽器快取）。
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  const isPage = req.mode === 'navigate' || url.pathname === '/' ||
+    url.pathname.endsWith('.html') || url.pathname === '/admin';
+  if (!isPage) return;
+  event.respondWith((async () => {
+    try {
+      return await fetch(req, { cache: 'no-store' });
+    } catch (e) {
+      return fetch(req);
+    }
+  })());
+});
 
 self.addEventListener('push', (event) => {
   let data = {};
